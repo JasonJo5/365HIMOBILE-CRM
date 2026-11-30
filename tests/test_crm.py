@@ -521,6 +521,24 @@ def run(b):
     check("Daily closing is the 'Closing' tab in Reports (next to Monthly / Daily), not a separate menu item",
           cl == ["reports", "closing", True, ["Monthly", "Daily", "Closing"], True, "none", True, ""], cl)
 
+    print("Postpaid: other plan typed by hand")
+    op = pg.evaluate("""(()=>{ const out = {}; closeAllModals(); openNewPostpaidModal();
+        const g = document.getElementById('pc_plan_group'), row = ()=> document.getElementById('pc_plan_group_otherRow');
+        out.hiddenFirst = row().hidden;
+        g.querySelector('[data-val="__other"]').click();
+        return new Promise(r=> setTimeout(()=>{
+          out.shown = !row().hidden;
+          const inp = row().querySelector('input'); inp.value = '5G PREMIER'; inp.dispatchEvent(new Event('input', {bubbles:true}));
+          out.selected = g.dataset.selected;
+          g.querySelector('[data-val="PLAN A"]').click();
+          setTimeout(()=>{ out.back = [g.dataset.selected, row().hidden];
+            renderPostpaidPlanTiles('pc_plan_group', '5G PREMIER');
+            out.reopen = [!!g.querySelector('.tile-other.selected'), !row().hidden, row().querySelector('input').value, g.dataset.selected];
+            closeAllModals(); r(out); }, 30); }, 30)); })()""")
+    check("postpaid 'Other plan…': a box to type the plan name appears; the typed name is what gets saved",
+          op["hiddenFirst"] and op["shown"] and op["selected"] == "5G PREMIER" and op["back"] == ["PLAN A", True], op)
+    check("a plan typed by hand opens again on 'Other plan…' with its name filled in", op["reopen"] == [True, True, "5G PREMIER", "5G PREMIER"], op["reopen"])
+
     print("Paid in RMB")
     rm = pg.evaluate("""(()=>{ const c = DB.customers.find(c=>{const a=activeSubscriptionFor(c.id); return a && a.type==='prepaid';}); const out = {};
         closeAllModals(); openPrepaidAssignModal(c.id, 'recharge');

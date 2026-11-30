@@ -428,12 +428,36 @@ function renderPostpaidPlanTiles(elId, currentVal){
   if(!el) return;
   el.dataset.selected = currentVal || '';
   const values = POSTPAID_PLAN_OPTIONS.map(p=>p.name);
+  // a plan that isn't in the list (typed by hand earlier) opens on "Other plan" with its name filled in
+  const custom = !!currentVal && !values.includes(currentVal);
+  { const old = document.getElementById(elId+'_otherRow'); if(old) old.remove(); }
+  const zh = LANG==='zh';
   el.innerHTML = POSTPAID_PLAN_OPTIONS.map(p=>{
     const c = sheetColorFor(values, p.name);
     const selected = p.name===currentVal;
     return `<div class="tile-radio ${selected?'selected':''}" data-val="${escapeHtml(p.name)}" data-fee="${p.fee}" style="background:${c.bg};color:${c.fg};">${escapeHtml(p.name)} · ${fmtWon(p.fee)}</div>`;
-  }).join('');
+  }).join('')
+  + `<div class="tile-radio tile-other ${custom?'selected':''}" data-val="__other">${zh?'其他套餐…':'Other plan…'}</div>`
+  + `<div class="plan-other-row" id="${elId}_otherRow" ${custom?'':'hidden'}><input class="plan-other-input" data-plan-other="${elId}" value="${custom?escapeHtml(currentVal):''}" placeholder="${zh?'输入套餐名称，例如 5G 프리미어':'Type the plan name, e.g. 5G Premier'}"><span class="plan-other-hint">${zh?'月费请在下面手动填写':'Type the monthly fee below'}</span></div>`;
 }
+/* "Other plan…": show a box to type the plan name; the typed name is what gets saved */
+document.addEventListener('click', e=>{
+  const tile = e.target.closest('.tile-radio-group .tile-radio');
+  if(!tile) return;
+  const group = tile.closest('.tile-radio-group'), row = group && document.getElementById(group.id+'_otherRow');
+  if(!row) return;
+  // when the tiles are shown as a dropdown (new-customer form), put the box under the dropdown
+  if(group.style.display==='none' && row.parentNode===group) group.parentNode.appendChild(row);
+  setTimeout(()=>{   // after the shared tile handler has set dataset.selected
+    const other = tile.dataset.val==='__other', inp = row.querySelector('input');
+    row.hidden = !other;
+    if(other){ group.dataset.selected = inp.value.trim(); inp.focus(); }
+  }, 0);
+});
+document.addEventListener('input', e=>{
+  const inp = e.target.closest && e.target.closest('[data-plan-other]'); if(!inp) return;
+  const group = document.getElementById(inp.dataset.planOther); if(group) group.dataset.selected = inp.value.trim();
+});
 /* SIM_TYPES stores the raw 'physical'/'esim' values used everywhere else in the data model,
    but shows a properly capitalized label on the tile itself rather than the raw value. */
 function renderSimTypeTiles(elId, currentVal){
@@ -8849,7 +8873,7 @@ window.__planLab = planLengthLabel;
       m.addEventListener('change',function(){var v=m.value;var c=[].slice.call(g.querySelectorAll('.tile-radio')).filter(function(x){return x.getAttribute('data-val')===v;})[0];if(c)c.click();});}
     g.style.display='none';
     if(m.dataset.sig!==sig){m.dataset.sig=sig;m.innerHTML='<option value="">'+T('Choose…')+'</option>'+vals.map(function(v,i){return '<option value="'+String(v).replace(/"/g,'&quot;')+'">'+String(labs[i]||v).replace(/</g,'&lt;')+'</option>';}).join('');}
-    var cur=g.dataset.selected||'';if(m.value!==cur)m.value=cur;
+    var cur=g.dataset.selected||'';if(cur&&vals.indexOf(cur)<0&&vals.indexOf('__other')>=0)cur='__other';if(m.value!==cur)m.value=cur;
   }
   var PL={'15':{ic:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',t:'15 days',s:'Short stay',c:'o'},'30':{ic:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',t:'1 month',s:'30 days',c:'g'},'60':{ic:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M9 15.5l2 2 4-4"/>',t:'2 months',s:'60 days',c:'b'},'90':{ic:'<path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7L12 3z"/>',t:'3 months',s:'90 days',c:'v'}};
   var PLZ={zh:{'15 days':'15天','1 month':'1个月','2 months':'2个月','3 months':'3个月','Short stay':'短期','30 days':'30天','60 days':'60天','90 days':'90天'},ko:{'15 days':'15일','1 month':'1개월','2 months':'2개월','3 months':'3개월','Short stay':'단기','30 days':'30일','60 days':'60일','90 days':'90일'}};
