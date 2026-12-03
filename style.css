@@ -1868,3 +1868,11 @@ html[data-theme="dark"] .dc-sum-all{background:rgba(148,163,184,.1)}
 .split-hint.bad{color:#b91c1c}
 .split-pills{display:inline-flex;gap:4px;flex-wrap:wrap}
 .split-pills .sheet-pill small{opacity:.8;font-weight:600}
+/* Who today: payment pills stay on one line (Alipay ¥281), RMB in its own red tone */
+.dc-wr{grid-template-columns:minmax(0,1.2fr) minmax(0,1.4fr) 128px 100px}
+.dc-wr .py{display:flex;justify-content:center}
+.dc-wr .dc-paypill{display:inline-flex;align-items:baseline;gap:5px;white-space:nowrap;line-height:1.35}
+.dc-wr .dc-paypill small{font-size:11px;font-weight:700;opacity:.85;font-variant-numeric:tabular-nums}
+.dc-paypill.rmb{background:rgba(185,28,28,.10);color:#b91c1c}
+.dc-paystack{display:inline-flex;flex-direction:column;align-items:center;gap:3px}
+@media (max-width:720px){.dc-wr{grid-template-columns:1fr auto}.dc-wr .py{justify-content:flex-start}}

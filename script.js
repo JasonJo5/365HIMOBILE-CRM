@@ -9600,11 +9600,11 @@ function dcWhoListHtml(day){
     return `<span class="dc-tag">${zh?'已换套餐':'Replaced'}</span>`;
   };
   const payTag = s=>{ const sp = splitOf(s);
-    if(sp) return sp.map(p=>{ const k = dcPayKey(p.m); return `<span class="dc-paypill ${k==='unpaid'?'other':k}">${k==='other'||k==='unpaid' ? escapeHtml(p.m) : dcPayName(k)} ${fmtWon(p.w)}</span>`; }).join(' ');
+    if(sp) return `<span class="dc-paystack">${sp.map(p=>{ const k = dcPayKey(p.m); return `<span class="dc-paypill ${k==='unpaid'?'other':k}">${k==='other'||k==='unpaid' ? escapeHtml(p.m) : dcPayName(k)}<small>${fmtWon(p.w)}</small></span>`; }).join('')}</span>`;
     const k = dcPayKey(s.paymentMethod);
     return k==='unpaid' ? `<span class="dc-unpaid">${zh?'未付款':'Not paid'}</span>`
          : k==='other' ? `<span class="dc-paypill other" title="${zh?'没算进现金/转账/刷卡':'Not in cash / transfer / card'}">${escapeHtml(String(s.paymentMethod))}</span>`
-         : k==='rmb' ? `<span class="dc-paypill rmb">${escapeHtml(String(s.paymentMethod))}${rmbOf(s).yuan!=null ? ' '+dcFmtY(rmbOf(s).yuan) : ''}</span>`
+         : k==='rmb' ? `<span class="dc-paypill rmb" title="${escapeHtml(String(s.paymentMethod))}">${/wechat|微信/i.test(String(s.paymentMethod)) ? 'WeChat' : 'Alipay'}${rmbOf(s).yuan!=null ? `<small>${dcFmtY(rmbOf(s).yuan)}</small>` : ''}</span>`
          : `<span class="dc-paypill ${k}">${dcPayName(k)}</span>`; };
   const row = s=>{
     const c = getCustomer(s.customerId) || {}, pre = s.type==='prepaid', skip = dcReplacedSameDay(s);
