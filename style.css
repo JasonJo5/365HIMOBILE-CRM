@@ -1853,3 +1853,18 @@ html[data-theme="dark"] .dc-sum-all{background:rgba(148,163,184,.1)}
 .plan-other-input{flex:1;min-width:200px;padding:10px 12px;border:1px solid var(--blue);border-radius:10px;font:inherit;font-size:14px;font-weight:600;background:var(--card);color:var(--text)}
 .plan-other-input:focus{outline:none;box-shadow:0 0 0 3px rgba(37,99,235,.15)}
 .plan-other-hint{font-size:12px;color:var(--text-soft)}
+/* ---- split payment (2 methods) ---- */
+.tile-radio.tile-split{background:transparent;border:1px dashed var(--border);color:var(--text-soft);font-weight:700}
+.tile-radio.tile-split.selected{border-style:solid;border-color:var(--blue);color:var(--blue);background:rgba(37,99,235,.07)}
+.pay-split{background:rgba(37,99,235,.05);border-radius:12px;padding:10px 12px}
+.pay-split[hidden]{display:none!important}
+.split-grid{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.split-part{display:flex;gap:8px;align-items:center;flex:1 1 220px;min-width:0}
+.split-part select{flex:0 0 130px;height:40px;border-radius:10px}
+.split-part .currency-input-wrap{flex:1;min-width:0}
+.split-plus{font-weight:700;color:var(--text-soft)}
+.split-hint{display:block;margin-top:6px;font-size:12px;color:var(--text-soft)}
+.split-hint.ok{color:#15803d}
+.split-hint.bad{color:#b91c1c}
+.split-pills{display:inline-flex;gap:4px;flex-wrap:wrap}
+.split-pills .sheet-pill small{opacity:.8;font-weight:600}

@@ -563,6 +563,41 @@ def run(b):
           rm["hiddenFirst"] and rm["shown"] and rm["emptyY"] and rm["hiddenOnCash"], rm)
     check("RMB ¥175 and KRW ₩35,000 typed by hand are saved; reports use the KRW amount", rm["saved"] == ["wechat", 36000, 175, 35000], rm["saved"])
 
+    print("Split payment (2 methods)")
+    spr = pg.evaluate("""(()=>{ const c = DB.customers.find(c=>{const a=activeSubscriptionFor(c.id); return a && a.type==='prepaid';}); const out = {};
+        closeAllModals(); openPrepaidAssignModal(c.id, 'recharge');
+        const row = ()=> document.getElementById('pa_splitRow');
+        out.hiddenFirst = row().hidden;
+        const pr = document.getElementById('pa_price'); pr.value = 36000; pr.dispatchEvent(new Event('input', {bubbles:true}));
+        document.querySelector('#pa_paymentMethod_group [data-val="__split"]').click();
+        return new Promise(r=> setTimeout(()=>{
+          out.shown = !row().hidden && document.getElementById('pa_rmbRow').hidden;
+          out.defaults = [document.getElementById('pa_splitM1').value, document.getElementById('pa_splitM2').value];
+          const a1 = document.getElementById('pa_splitA1'); a1.value = '20000'; a1.dispatchEvent(new Event('input', {bubbles:true}));
+          out.auto = document.getElementById('pa_splitA2').value;
+          out.ok = document.getElementById('pa_splitHint').classList.contains('ok');
+          document.getElementById('pa_company_group').querySelector('[data-val]')?.click();
+          document.getElementById('pa_svcCarrierType_group').querySelector('[data-val]')?.click();
+          document.getElementById('savePrepaidAssignBtn').click();
+          const n = activeSubscriptionFor(c.id);
+          out.saved = [n.paymentMethod, JSON.stringify(splitOf(n)), paidWon(n), payLabel(n)];
+          const a = dcAuto(n.activationDate), cashItem = a.cashList.find(x=>x.cid===c.id);
+          out.dc = [!!cashItem && cashItem.amt === 20000];
+          // the same day's card total includes the 16,000 part
+          const before = {...a}; splitStore(n.id, null); const b = dcAuto(n.activationDate);
+          out.dc.push(before.card - b.card === 16000, b.cash - before.cash === 16000);
+          splitStore(n.id, [{m:'cash',w:20000},{m:'card',w:16000}]);
+          // editing the customer opens the split again
+          closeAllModals(); openCustomerModal(c);
+          setTimeout(()=>{ const g = document.getElementById('p3_paymentMethod_group');
+            out.reopen = [g.dataset.selected, !document.getElementById('p3_splitRow').hidden, document.getElementById('p3_splitA2').value];
+            closeAllModals(); r(out); }, 30); }, 30)); })()""")
+    check("'Split (2)' shows two method + amount lines; the second amount fills in what's left of the total",
+          spr["hiddenFirst"] and spr["shown"] and spr["defaults"] == ["cash","card"] and spr["auto"] == "16000" and spr["ok"], spr)
+    check("a split is saved (first method kept on the plan) and Closing counts cash ₩20,000 + card ₩16,000",
+          spr["saved"][0] == "cash" and spr["saved"][2] == 36000 and "card" in spr["saved"][3] and spr["dc"] == [True, True, True], spr)
+    check("editing the customer shows the split again", spr["reopen"] == ["__split", True, "16000"], spr["reopen"])
+
     print("Daily closing: payment methods however written")
     pk = pg.evaluate("['card','Card',' CARD ','카드','刷卡','cash','현금','bank transfer','Transfer','이체','alipay','WeChat','kakaopay','',null].map(dcPayKey)")
     check("Card / 카드 / 刷卡 count as card, 현금 as cash, 이체 as transfer; kakaopay is 'other' (shown), only empty is not paid",

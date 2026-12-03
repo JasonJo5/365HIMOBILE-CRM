@@ -363,10 +363,13 @@ function sheetColorFor(list, value){
 function paymentBreakdownHtml(prepaidServices, emptyMsg){
   const groups = {};
   prepaidServices.forEach(s=>{
-    const key = PAYMENT_METHODS.includes(s.paymentMethod) ? s.paymentMethod : '';
-    groups[key] = groups[key] || {count:0, sum:0};
-    groups[key].count++;
-    groups[key].sum += Number(s.sellingPrice)||0;
+    // a split payment counts in both of its methods, each with its own part
+    payParts(s).forEach(p=>{
+      const key = PAYMENT_METHODS.includes(p.m) ? p.m : '';
+      groups[key] = groups[key] || {count:0, sum:0};
+      groups[key].count++;
+      groups[key].sum += p.split ? p.won : (Number(s.sellingPrice)||0);
+    });
   });
   const rows = Object.entries(groups).sort((a,b)=> b[1].sum-a[1].sum);
   if(!rows.length) return `<div class="muted" style="padding:10px 4px;">${emptyMsg||(LANG==='zh'?'没有先付记录':'No prepaid signups')}</div>`;
@@ -402,7 +405,9 @@ function renderTileRadioGroup(containerId, options, currentVal){
     const c = sheetColorFor(options, opt);
     const selected = opt===currentVal;
     return `<div class="tile-radio ${selected?'selected':''}" data-val="${escapeHtml(opt)}" style="background:${c.bg};color:${c.fg};">${escapeHtml(opt)}</div>`;
-  }).join('');
+  }).join('')
+    // prepaid forms only: pay with two methods (e.g. half cash, half card)
+    + (/^(p3|pa)_paymentMethod_group$/.test(containerId) ? `<div class="tile-radio tile-split ${currentVal===SPLIT_VAL?'selected':''}" data-val="${SPLIT_VAL}">${LANG==='zh'?'分开付 (2种)':'Split (2)'}</div>` : '');
 }
 /* Same tile-radio pattern but for the prepaid catalog specifically — the visible label
    ("15 Days · ₩20,000") is friendlier than the stored value (just the day count). */
@@ -579,7 +584,7 @@ function updateCurrencyBadgeFor(groupId){
   const badge = document.getElementById(badgeId);
   const selected = document.getElementById(groupId)?.dataset.selected;
   if(badge) badge.textContent = '₩';   // prices are always typed in won; RMB has its own box
-  rmbRowUpdate(groupId.slice(0,2));
+  rmbRowUpdate(groupId.slice(0,2)); splitRowUpdate(groupId.slice(0,2));
 }
 /* ---------------- Paid in RMB (Alipay / WeChat) ----------------
    Only when Alipay or WeChat is chosen, two boxes appear: how much RMB (¥) the customer paid
@@ -616,6 +621,7 @@ function rmbRowReset(prefix, svc){
   if(svc){ const r = rmbOf(svc), raw = DB.reminderState && DB.reminderState['rmb:'+svc.id];
     if(raw){ if(r.yuan!=null) y.value = r.yuan; try{ const o = JSON.parse(raw); if(o && o.w) w.value = o.w; }catch(e){} } }
   rmbRowUpdate(prefix);
+  splitRowReset(prefix, svc);
 }
 function rmbFromForm(prefix){
   const grp = document.getElementById(prefix+'_paymentMethod_group');
@@ -632,6 +638,109 @@ function rmbStore(serviceId, v){
 document.addEventListener('input', e=>{
   const m = (e.target.id || '').match(/^(p3|pa)_(price|discount|tax)$/); if(m) rmbRowUpdate(m[1]);
 });
+/* ---------------- Split payment (2 methods) ----------------
+   A customer sometimes pays half cash, half card. The "Split (2)" tile opens two lines:
+   method + amount, method + amount. The second amount fills itself with what's left of the
+   total until it's typed by hand. Saved in reminderState as 'split:<planId>' =
+   [{"m":"cash","w":20000},{"m":"card","w":16000}] (synced everywhere); the plan's own
+   paymentMethod keeps the first method so older screens still show something. Reports and
+   Closing count each part under its own method. */
+const SPLIT_VAL = '__split';
+function splitOf(s){
+  const raw = s && DB.reminderState && DB.reminderState['split:'+s.id];
+  if(!raw) return null;
+  try{
+    const o = JSON.parse(raw);
+    if(Array.isArray(o) && o.length===2 && o.every(p=> p && p.m)) return o.map(p=>({m:String(p.m), w:Number(p.w)||0}));
+  }catch(e){}
+  return null;
+}
+function splitStore(serviceId, v){
+  DB.reminderState = DB.reminderState || {};
+  if(v==null){ if(DB.reminderState['split:'+serviceId]) DB.reminderState['split:'+serviceId] = ''; return; }
+  DB.reminderState['split:'+serviceId] = JSON.stringify(v);
+}
+/* every payment of a prepaid plan, as [{m, k, won}] — one part normally, two when split */
+function payParts(s){
+  const sp = splitOf(s);
+  if(sp) return sp.map(p=>({m:p.m, k:dcPayKey(p.m), won:p.w, split:true}));
+  const k = dcPayKey(s.paymentMethod);
+  return [{m:s.paymentMethod||'', k, won: k==='rmb' ? rmbOf(s).won : (Number(s.sellingPrice)||0)}];
+}
+function paidWon(s){ return payParts(s).reduce((x,p)=> x + (p.k==='unpaid' ? 0 : p.won), 0); }
+/* text for exports: "cash ₩20,000 + card ₩16,000" */
+function payLabel(s){
+  const sp = splitOf(s);
+  return sp ? sp.map(p=> `${p.m} ${fmtWon(p.w)}`).join(' + ') : (s.paymentMethod||'');
+}
+function splitMethodOptions(sel){
+  return PAYMENT_METHODS.map(m=> `<option value="${escapeHtml(m)}" ${m===sel?'selected':''}>${escapeHtml(m)}</option>`).join('');
+}
+function splitRowUpdate(prefix){
+  const row = document.getElementById(prefix+'_splitRow'), grp = document.getElementById(prefix+'_paymentMethod_group');
+  if(!row || !grp) return;
+  const on = grp.dataset.selected===SPLIT_VAL;
+  row.hidden = !on;
+  if(!on) return;
+  const zh = LANG==='zh', total = prepaidTotal(prefix);
+  const a1 = document.getElementById(prefix+'_splitA1'), a2 = document.getElementById(prefix+'_splitA2');
+  if(!a2.dataset.typed){ const v1 = Number(a1.value)||0; a2.value = a1.value==='' ? '' : String(Math.max(0, total - v1)); }
+  document.getElementById(prefix+'_splitLabel').textContent = zh ? '分开付款（两种方式）' : 'Split payment (2 methods)';
+  const sum = (Number(a1.value)||0) + (Number(a2.value)||0), hint = document.getElementById(prefix+'_splitHint');
+  const m1 = document.getElementById(prefix+'_splitM1').value, m2 = document.getElementById(prefix+'_splitM2').value;
+  hint.classList.remove('ok','bad');
+  if(m1===m2){ hint.textContent = zh ? '两种付款方式不能一样' : 'Choose two different methods'; hint.classList.add('bad'); }
+  else if(a1.value===''){ hint.textContent = zh ? `先填第一笔金额 · 总价 ${fmtWon(total)}` : `Type the first amount · total ${fmtWon(total)}`; }
+  else if(sum===total){ hint.textContent = (zh ? '合计 ' : 'Together ') + fmtWon(sum) + ' ✓'; hint.classList.add('ok'); }
+  else { hint.textContent = zh ? `合计 ${fmtWon(sum)} · 总价是 ${fmtWon(total)}（差 ${fmtWon(Math.abs(total-sum))}）` : `Together ${fmtWon(sum)} · total is ${fmtWon(total)} (${fmtWon(Math.abs(total-sum))} ${sum<total?'short':'over'})`; hint.classList.add('bad'); }
+}
+function splitRowReset(prefix, svc){
+  const grp = document.getElementById(prefix+'_paymentMethod_group');
+  const m1 = document.getElementById(prefix+'_splitM1'), m2 = document.getElementById(prefix+'_splitM2');
+  const a1 = document.getElementById(prefix+'_splitA1'), a2 = document.getElementById(prefix+'_splitA2');
+  if(!grp || !m1) return;
+  const sp = svc ? splitOf(svc) : null;
+  m1.innerHTML = splitMethodOptions(sp ? sp[0].m : 'cash');
+  m2.innerHTML = splitMethodOptions(sp ? sp[1].m : 'card');
+  a1.value = sp ? sp[0].w : ''; a2.value = sp ? sp[1].w : '';
+  if(sp) a2.dataset.typed = '1'; else delete a2.dataset.typed;
+  if(sp){
+    grp.dataset.selected = SPLIT_VAL;
+    grp.querySelectorAll('.tile-radio').forEach(t=> t.classList.toggle('selected', t.dataset.val===SPLIT_VAL));
+    rmbRowUpdate(prefix);
+  }
+  splitRowUpdate(prefix);
+}
+function splitFromForm(prefix){
+  const grp = document.getElementById(prefix+'_paymentMethod_group');
+  if(!grp || grp.dataset.selected!==SPLIT_VAL) return null;
+  const m1 = document.getElementById(prefix+'_splitM1').value, m2 = document.getElementById(prefix+'_splitM2').value;
+  return [{m:m1, w:Number(document.getElementById(prefix+'_splitA1').value)||0}, {m:m2, w:Number(document.getElementById(prefix+'_splitA2').value)||0}];
+}
+/* the plan's own paymentMethod: the first method of a split, otherwise the chosen tile */
+function payMethodFromForm(prefix){
+  const grp = document.getElementById(prefix+'_paymentMethod_group');
+  const v = grp ? (grp.dataset.selected || '') : '';
+  return v===SPLIT_VAL ? document.getElementById(prefix+'_splitM1').value : v;
+}
+/* stops saving when a split is chosen but doesn't make sense yet */
+function splitFormProblem(prefix){
+  const sp = splitFromForm(prefix); if(!sp) return '';
+  const zh = LANG==='zh';
+  if(sp[0].m===sp[1].m) return zh ? '分开付款：两种付款方式不能一样' : 'Split payment: choose two different methods';
+  if(!(sp[0].w>0) || !(sp[1].w>0)) return zh ? '分开付款：请填两笔金额' : 'Split payment: type both amounts';
+  return '';
+}
+document.addEventListener('input', e=>{
+  const m = (e.target.id || '').match(/^(p3|pa)_(splitA1|splitA2|price|discount|tax)$/); if(!m) return;
+  if(m[2]==='splitA2') e.target.dataset.typed = e.target.value==='' ? '' : '1';
+  if(m[2]==='splitA2' && e.target.value==='') delete e.target.dataset.typed;
+  splitRowUpdate(m[1]);
+});
+document.addEventListener('change', e=>{
+  const m = (e.target.id || '').match(/^(p3|pa)_splitM[12]$/); if(m) splitRowUpdate(m[1]);
+});
+
 document.addEventListener('click', e=>{
   const tile = e.target.closest('.tile-radio-group[id$="paymentMethod_group"] .tile-radio');
   if(!tile) return;
@@ -788,6 +897,7 @@ function sheetCommitEdit(recordType, recordId, field, value){
     rec.years = value; markStaySet(rec); saveDB(DB); renderNav(); return;
   }
   rec[field] = value;
+  if(recordType==='service' && field==='paymentMethod') splitStore(rec.id, null);   // picked one method by hand → no longer split
   if(recordType==='service' && (field==='activationDate' || field==='durationDays')){
     if(rec.activationDate && rec.durationDays){
       const d = new Date(rec.activationDate); d.setDate(d.getDate()+Number(rec.durationDays));
@@ -1074,7 +1184,7 @@ function renderSheetPage(){
           <td>${sheetTextCell('service',svc.id,'price',svc.price,'number')}</td>
           <td>${sheetTextCell('service',svc.id,'discount',svc.discount,'number')}</td>
           <td>${sheetReadonlyCell(fmtWon(finalPrice))}</td>
-          <td>${sheetPillCell('service',svc.id,'paymentMethod',svc.paymentMethod,PAYMENT_METHODS, t('f.paymentMethod'))}</td>
+          <td>${splitOf(svc) ? `<span class="split-pills" title="${escapeHtml(payLabel(svc))}">${splitOf(svc).map(p=> `<span class="sheet-pill" style="background:${sheetColorFor(PAYMENT_METHODS,p.m).bg};color:${sheetColorFor(PAYMENT_METHODS,p.m).fg}">${escapeHtml(p.m)} <small>${fmtWon(p.w)}</small></span>`).join('')}</span>` : sheetPillCell('service',svc.id,'paymentMethod',svc.paymentMethod,PAYMENT_METHODS, t('f.paymentMethod'))}</td>
           ${planTypeCell}
           <td>${sheetPillCell('customer',c.id,'idType',c.idType,['ARC','Passport'], t('f.idType'))}</td>
           <td>${sheetTextCell('customer',c.id,'idNumber',c.idNumber,'text')}</td>
@@ -2017,8 +2127,10 @@ function setActiveSubscription(customerId, newServiceData, reason){
     s.changeReason = reason || 'other';
   });
   const rmb = newServiceData._rmb; delete newServiceData._rmb;
+  const split = newServiceData._split; delete newServiceData._split;
   const svc = { id: uid('s'), isActive:true, endedAt:null, changeReason:'new', ...newServiceData, customerId };
   if(rmb!=null) rmbStore(svc.id, rmb);
+  if(split!=null) splitStore(svc.id, split);
   DB.services.push(svc);
   const cust = getCustomer(customerId);
   if(cust && isSubscriptionType(svc.type)) cust.subType = svc.type;
@@ -3996,6 +4108,7 @@ document.getElementById('f_rating').addEventListener('click', e=>{
 });
 
 function saveCustomerFromForm(){
+  { const sp = splitFormProblem('p3'); if(sp){ toast(sp); return; } }
   if(window.newCustomerArcBlocked && newCustomerArcBlocked()) return; // ARC must not expire within 3 months (new prepaid)
   // new customers only — an existing pair that legitimately shares a number shouldn't be asked on every edit
   if(!editingCustomerId && !confirmNoDuplicates('cust')) return;
@@ -4033,8 +4146,8 @@ function saveCustomerFromForm(){
         company: document.getElementById('p3_company_group').dataset.selected || currentSvc.company,
         svcCarrierType: document.getElementById('p3_svcCarrierType_group').dataset.selected || currentSvc.svcCarrierType,
         carrier: document.getElementById('p3_svcCarrierType_group').dataset.selected || currentSvc.carrier,
-        paymentMethod: document.getElementById('p3_paymentMethod_group').dataset.selected ?? (currentSvc.paymentMethod||''),
-        ...(()=>{ rmbStore(currentSvc.id, rmbFromForm('p3')); return {}; })(),
+        paymentMethod: document.getElementById('p3_paymentMethod_group').dataset.selected!=null ? payMethodFromForm('p3') : (currentSvc.paymentMethod||''),
+        ...(()=>{ rmbStore(currentSvc.id, rmbFromForm('p3')); splitStore(currentSvc.id, splitFromForm('p3')); return {}; })(),
         simType: document.getElementById('p3_simType_group').dataset.selected || currentSvc.simType,
       });
       if(currentSvc.activationDate && durationDays){
@@ -4154,13 +4267,14 @@ function buildPrepaidServiceFromForm(cust){
     usimNumber: document.getElementById('p3_usimNumber').value.trim(),
     simType: document.getElementById('p3_simType_group').dataset.selected || 'physical', activationDate, durationDays,
     expiryDate: d.toISOString().slice(0,10), status:'active',
-    price, discount, sellingPrice:finalPrice, cost:0, received:finalPrice, paymentMethod: document.getElementById('p3_paymentMethod_group').dataset.selected || '', commission:0, notes:'', _rmb: rmbFromForm('p3'),
+    price, discount, sellingPrice:finalPrice, cost:0, received:finalPrice, paymentMethod: payMethodFromForm('p3'), commission:0, notes:'', _rmb: rmbFromForm('p3'), _split: splitFromForm('p3'),
     company: document.getElementById('p3_company_group').dataset.selected || '',
     svcCarrierType: document.getElementById('p3_svcCarrierType_group').dataset.selected || '',
     monthlyFee:0, firstMonthPayment:0, activationFee:0, simFee:0,
   };
 }
 function saveCustomerAndPrint(){
+  { const sp = splitFormProblem('p3'); if(sp){ toast(sp); return; } }
   if(window.newCustomerArcBlocked && newCustomerArcBlocked()) return;
   const name = document.getElementById('f_name').value.trim();
   if(!name){ toast(LANG==='zh'?'请输入客户姓名':'Please enter a customer name'); return; }
@@ -5539,6 +5653,7 @@ document.getElementById('pa_prepaidPlan_group').addEventListener('click', ()=> s
 });
 document.getElementById('savePrepaidAssignBtn').addEventListener('click', ()=>{
   if(!prepaidAssignCustomerId) return;
+  { const sp = splitFormProblem('pa'); if(sp){ toast(sp); return; } }
   const cust = getCustomer(prepaidAssignCustomerId);
   const ext = prepaidAssignMode==='extension';
   const before = activeSubscriptionFor(prepaidAssignCustomerId);
@@ -5560,7 +5675,7 @@ document.getElementById('savePrepaidAssignBtn').addEventListener('click', ()=>{
     simType: ext ? (before.simType || 'physical') : 'physical', activationDate, durationDays,
     expiryDate: d.toISOString().slice(0,10), status:'active',
     price, discount, sellingPrice:finalPrice, received:finalPrice, cost:0,
-    monthlyFee:0, firstMonthPayment:0, activationFee:0, simFee:0, paymentMethod: document.getElementById('pa_paymentMethod_group').dataset.selected || '', commission:0, _rmb: rmbFromForm('pa'),
+    monthlyFee:0, firstMonthPayment:0, activationFee:0, simFee:0, paymentMethod: payMethodFromForm('pa'), commission:0, _rmb: rmbFromForm('pa'), _split: splitFromForm('pa'),
     notes:document.getElementById('pa_notes').value.trim(),
     company: document.getElementById('pa_company_group').dataset.selected || '',
     svcCarrierType: document.getElementById('pa_svcCarrierType_group').dataset.selected || '',
@@ -6421,7 +6536,7 @@ function exportOrdersXlsx(){
       ActivationDate:s.activationDate, DurationDays:s.durationDays, ExpiryDate:s.expiryDate, Status:computedStatus(s),
       MonthlyFee:s.monthlyFee, Discount:s.discount, FirstMonthPayment:s.firstMonthPayment, ActivationFee:s.activationFee, SimFee:s.simFee,
       SellingPrice:s.sellingPrice, Cost:s.cost, Received:s.received, Outstanding:Math.max(0,(s.sellingPrice||0)-(s.received||0)),
-      PaymentMethod:s.paymentMethod, Commission:s.commission, Notes:s.notes };
+      PaymentMethod:payLabel(s), Commission:s.commission, Notes:s.notes };
   });
   downloadXlsx(rows, 'Himobile_Orders.xlsx', 'Orders');
 }
@@ -6458,7 +6573,7 @@ function prepaidExportRow(c, s){
   return [c.name, c.nationality||'', c.phone||'', c.dob||'', c.idType||'', c.idNumber||'', c.occupation||'', stayLeftRounded(c)||0,
     c.handlerName||'', (lab && lab[0]==='rc') ? 'Recharge' : ((lab && lab[0]==='ext') ? '3-Month Extension' : (c.planType||'')), s.svcCarrierType||'', s.company||'',
     s.activationDate||'', s.expiryDate||'', s.durationDays||'', Number(s.price)||0, Number(s.discount)||0,
-    Math.max(0,(Number(s.price)||0)-(Number(s.discount)||0)), s.paymentMethod||'', s.notes||''];
+    Math.max(0,(Number(s.price)||0)-(Number(s.discount)||0)), payLabel(s), s.notes||''];
 }
 function postpaidExportRow(c, s){
   return [c.name, c.nationality||'', c.phone||'', c.dob||'', c.idType||'', c.idNumber||'', c.occupation||'', stayLeftRounded(c)||0,
@@ -6525,7 +6640,7 @@ function profitRowsForReport(){
       profit = netProfitFor(s);
     }
     rows.push({date:s.activationDate, name:c.name||'', phone:s.number||c.phone||'', type: pre?'Prepaid':'Postpaid', plan:lab,
-      company:s.company||'', pay: pre ? (s.paymentMethod||'Not paid yet') : '', paidIn, tax, cost, profit, staff:c.handlerName||''});
+      company:s.company||'', pay: pre ? (payLabel(s)||'Not paid yet') : '', paidIn, tax, cost, profit, staff:c.handlerName||''});
   });
   return rows;
 }
@@ -8142,7 +8257,7 @@ document.getElementById('btnBulkClearPayment').addEventListener('click', async (
     button: LANG==='zh' ? '清空付款方式' : 'Clear payment methods'
   });
   if(!go) return;
-  affected.forEach(s=>{ s.paymentMethod = ''; });
+  affected.forEach(s=>{ s.paymentMethod = ''; splitStore(s.id, null); });
   saveDB(DB);
   renderPage(currentPage);
   // Explicitly pushes and WAITS for the server to actually confirm it, rather than relying
@@ -9277,14 +9392,17 @@ function dcAuto(day){
       const dd = Number(s.durationDays)||0, isRc = planLengthLabel(s)[0]==='rc';
       // a recharge is counted on its own, not as a 1-month plan
       if(isRc) a.rc++; else if(dd===90) a.d90++; else if(dd===60) a.d60++; else if(dd===30) a.d30++; else if(dd===15 || dd===14) a.d15++; else a.dOther++;
-      let amt = Number(s.sellingPrice)||0; const k = dcPayKey(s.paymentMethod);
-      if(k==='rmb') amt = rmbOf(s).won;   // the KRW amount typed for an Alipay / WeChat sale
-      if(k==='unpaid'){ a.unpaidN++; a.unpaidAmt += amt; }
-      else if(k==='other'){ a.otherPayN++; a.otherPayAmt += amt; a.otherPayNames.add(String(s.paymentMethod)); }
-      else a[k] += amt;
-      if(k==='rmb'){ const r = rmbOf(s); if(r.yuan!=null) a.rmbY += r.yuan; else a.rmbEst = true; }
-      if(k==='cash') a.cashList.push({name: (getCustomer(s.customerId)||{}).name || '', plan: planLengthLabel(s)[1], amt, cid: s.customerId});
-      if(planLengthLabel(s)[0]==='rc'){ const p = Number(s.price)||0; if(p===36000 || p===36300) a.rc36++; else a.rcOther++; if(k!=='unpaid' && k!=='other') a.rcAmt += amt; }
+      // each payment part (two when split, e.g. half cash, half card) goes under its own method
+      const parts = payParts(s), split = parts.length > 1;
+      parts.forEach(({m, k, won:amt})=>{
+        if(k==='unpaid'){ a.unpaidN++; a.unpaidAmt += amt; }
+        else if(k==='other'){ a.otherPayN++; a.otherPayAmt += amt; a.otherPayNames.add(String(m)); }
+        else a[k] += amt;
+        if(k==='rmb'){ const r = rmbOf(s); if(!split && r.yuan!=null) a.rmbY += r.yuan; else a.rmbEst = true; }
+        if(k==='cash') a.cashList.push({name: (getCustomer(s.customerId)||{}).name || '', plan: planLengthLabel(s)[1] + (split ? (LANG==='zh'?' · 部分现金':' · part cash') : ''), amt, cid: s.customerId});
+        if(planLengthLabel(s)[0]==='rc' && k!=='unpaid' && k!=='other') a.rcAmt += amt;
+      });
+      if(planLengthLabel(s)[0]==='rc'){ const p = Number(s.price)||0; if(p===36000 || p===36300) a.rc36++; else a.rcOther++; }
     } else if(s.type==='postpaid'){
       a.postN++; a.postAmt += (s.actualProfit ? Number(s.actualProfit) : Number(s.expectedProfit)) || 0;
     }
@@ -9481,7 +9599,9 @@ function dcWhoListHtml(day){
     if(CANCEL_REASONS.includes(s.changeReason)) return `<span class="dc-tag bad">${zh?'已取消':'Cancelled'}</span>`;
     return `<span class="dc-tag">${zh?'已换套餐':'Replaced'}</span>`;
   };
-  const payTag = s=>{ const k = dcPayKey(s.paymentMethod);
+  const payTag = s=>{ const sp = splitOf(s);
+    if(sp) return sp.map(p=>{ const k = dcPayKey(p.m); return `<span class="dc-paypill ${k==='unpaid'?'other':k}">${k==='other'||k==='unpaid' ? escapeHtml(p.m) : dcPayName(k)} ${fmtWon(p.w)}</span>`; }).join(' ');
+    const k = dcPayKey(s.paymentMethod);
     return k==='unpaid' ? `<span class="dc-unpaid">${zh?'未付款':'Not paid'}</span>`
          : k==='other' ? `<span class="dc-paypill other" title="${zh?'没算进现金/转账/刷卡':'Not in cash / transfer / card'}">${escapeHtml(String(s.paymentMethod))}</span>`
          : k==='rmb' ? `<span class="dc-paypill rmb">${escapeHtml(String(s.paymentMethod))}${rmbOf(s).yuan!=null ? ' '+dcFmtY(rmbOf(s).yuan) : ''}</span>`
@@ -9490,7 +9610,7 @@ function dcWhoListHtml(day){
     const c = getCustomer(s.customerId) || {}, pre = s.type==='prepaid', skip = dcReplacedSameDay(s);
     const plan = pre ? planLengthLabel(s)[1] : (s.plan || (zh?'后付':'Postpaid'));
     const dup = !skip && seen[s.customerId+'|'+s.type] > 1;
-    const amt = pre ? (dcPayKey(s.paymentMethod)==='rmb' ? rmbOf(s).won : (Number(s.sellingPrice)||0)) : ((s.actualProfit ? Number(s.actualProfit) : Number(s.expectedProfit))||0);
+    const amt = pre ? (splitOf(s) ? paidWon(s) : dcPayKey(s.paymentMethod)==='rmb' ? rmbOf(s).won : (Number(s.sellingPrice)||0)) : ((s.actualProfit ? Number(s.actualProfit) : Number(s.expectedProfit))||0);
     return `<div class="dc-wr ${dup?'dup':''} ${skip?'skip':''}" data-open-customer="${s.customerId}" title="${zh?'打开客户':'Open customer'}">
       <span class="nm"><b>${escapeHtml(c.name||'—')}</b>${c.phone?`<small>${escapeHtml(c.phone)}</small>`:''}</span>
       <span class="pl ${pre && planLengthLabel(s)[0]==='rc' ? 'rc' : ''}">${escapeHtml(plan)} ${tag(s)} ${dup?`<span class="dc-tag warn">${zh?'同一客户两次':'Same customer twice'}</span>`:''}</span>
@@ -9514,9 +9634,9 @@ function dcWhoListHtml(day){
       <span class="tg">${zh?'展开 / 收起':'Show / hide'}</span></summary>
     <div class="dc-people">${groups.map(g=>{
     const counted = g.list.filter(s=>!dcReplacedSameDay(s));
-    const sum = counted.reduce((x,s)=> x + (s.type==='prepaid' ? (dcPayKey(s.paymentMethod)==='unpaid' ? 0 : Number(s.sellingPrice)||0) : ((s.actualProfit ? Number(s.actualProfit) : Number(s.expectedProfit))||0)), 0);
+    const sum = counted.reduce((x,s)=> x + (s.type==='prepaid' ? (splitOf(s) ? paidWon(s) : dcPayKey(s.paymentMethod)==='unpaid' ? 0 : Number(s.sellingPrice)||0) : ((s.actualProfit ? Number(s.actualProfit) : Number(s.expectedProfit))||0)), 0);
     return `<div class="dc-wg ${g.key}">
-      ${(()=>{ const rcs = counted.filter(isRc), rcSum = rcs.reduce((x,s)=> x + (dcPayKey(s.paymentMethod)==='unpaid' ? 0 : Number(s.sellingPrice)||0), 0);
+      ${(()=>{ const rcs = counted.filter(isRc), rcSum = rcs.reduce((x,s)=> x + (splitOf(s) ? paidWon(s) : dcPayKey(s.paymentMethod)==='unpaid' ? 0 : Number(s.sellingPrice)||0), 0);
         return `<div class="dc-wg-h"><span class="dot"></span><b>${g.title}</b><span class="n">${counted.length}</span>${rcs.length ? `<span class="rcnote">${zh?`其中充值 ${rcs.length} 笔 · ${fmtWon(rcSum)}`:`recharge ${rcs.length} · ${fmtWon(rcSum)}`}</span>` : ''}<span class="sum">${fmtWon(sum)}</span></div>`; })()}
       ${g.list.sort((a2,b2)=> (Number(b2.sellingPrice||b2.expectedProfit)||0) - (Number(a2.sellingPrice||a2.expectedProfit)||0)).map(row).join('')}
     </div>`; }).join('')}

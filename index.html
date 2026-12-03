@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>365Himobile 客户管理系统</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<link rel="stylesheet" href="style.css?v=20261130b">
+<link rel="stylesheet" href="style.css?v=20261203a">
 </head>
 <body>
 
@@ -681,6 +681,12 @@
                 <div class="rmb-cell"><small id="p3_rmbYLbl">RMB</small><div class="currency-input-wrap"><span class="currency-badge">¥</span><input id="p3_rmb" type="number" min="0" step="1" placeholder="0"></div></div>
                 <div class="rmb-cell"><small id="p3_rmbWLbl">KRW</small><div class="currency-input-wrap"><span class="currency-badge">₩</span><input id="p3_rmbKrw" type="number" min="0" step="100"></div></div>
               </div><span class="rmb-hint" id="p3_rmbHint"></span></div>
+            <div class="form-field full pay-split" id="p3_splitRow" hidden><label id="p3_splitLabel">Split payment (2 methods)</label>
+              <div class="split-grid">
+                <div class="split-part"><select id="p3_splitM1"></select><div class="currency-input-wrap"><span class="currency-badge">₩</span><input id="p3_splitA1" type="number" min="0" step="100" placeholder="0"></div></div>
+                <span class="split-plus">+</span>
+                <div class="split-part"><select id="p3_splitM2"></select><div class="currency-input-wrap"><span class="currency-badge">₩</span><input id="p3_splitA2" type="number" min="0" step="100" placeholder="0"></div></div>
+              </div><span class="split-hint" id="p3_splitHint"></span></div>
           </div>
         </div>
 
@@ -952,6 +958,12 @@
                 <div class="rmb-cell"><small id="pa_rmbYLbl">RMB</small><div class="currency-input-wrap"><span class="currency-badge">¥</span><input id="pa_rmb" type="number" min="0" step="1" placeholder="0"></div></div>
                 <div class="rmb-cell"><small id="pa_rmbWLbl">KRW</small><div class="currency-input-wrap"><span class="currency-badge">₩</span><input id="pa_rmbKrw" type="number" min="0" step="100"></div></div>
               </div><span class="rmb-hint" id="pa_rmbHint"></span></div>
+            <div class="form-field full pay-split" id="pa_splitRow" hidden><label id="pa_splitLabel">Split payment (2 methods)</label>
+              <div class="split-grid">
+                <div class="split-part"><select id="pa_splitM1"></select><div class="currency-input-wrap"><span class="currency-badge">₩</span><input id="pa_splitA1" type="number" min="0" step="100" placeholder="0"></div></div>
+                <span class="split-plus">+</span>
+                <div class="split-part"><select id="pa_splitM2"></select><div class="currency-input-wrap"><span class="currency-badge">₩</span><input id="pa_splitA2" type="number" min="0" step="100" placeholder="0"></div></div>
+              </div><span class="split-hint" id="pa_splitHint"></span></div>
       </div>
     </div>
     <div class="modal-foot">
@@ -1166,6 +1178,6 @@
   <div id="statBreakdownBody" style="padding:4px 2px;"></div>
 </div>
 
-<script src="script.js?v=20261130b"></script>
+<script src="script.js?v=20261203a"></script>
 </body>
 </html>
