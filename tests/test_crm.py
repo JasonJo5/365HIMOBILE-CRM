@@ -598,6 +598,27 @@ def run(b):
           spr["saved"][0] == "cash" and spr["saved"][2] == 36000 and "card" in spr["saved"][3] and spr["dc"] == [True, True, True], spr)
     check("editing the customer shows the split again", spr["reopen"] == ["__split", True, "16000"], spr["reopen"])
 
+    print("Information change: age from the ARC")
+    ar = pg.evaluate("""(()=>{ const c = DB.customers.find(c=>c.idType!=='ARC') || DB.customers[0]; const keep = {dob:c.dob, idType:c.idType, idNumber:c.idNumber, req:c.idChangeRequest};
+        const out = {}; c.dob = '2020-04-16';
+        out.parse = [birthFromArc('040601-1111111'), birthFromArc('040601-7123456'), birthFromArc('981231-5123456'), birthFromArc('041301-1'), birthFromArc('12')];
+        closeAllModals(); openIdChangeModal(c.id);
+        const inp = document.getElementById('idc_arcNumber'), type = v=>{ inp.value = v; inp.dispatchEvent(new Event('input')); };
+        type('040601111111');
+        out.adult = [!document.getElementById('idc_ageWarn'), !!document.getElementById('idc_dobNote')];
+        type('1001017123456');
+        out.child = !!document.getElementById('idc_ageWarn') && document.getElementById('idc_ageWarn').textContent.includes(' 16 ');
+        type('0406011111111');
+        document.querySelector('#idc_handler_group [data-val]').click();
+        out.saved = saveIdChangeRequest() === c.id; out.dob = c.dob;
+        closeAllModals(); Object.assign(c, {dob:keep.dob, idType:keep.idType, idNumber:keep.idNumber, idChangeRequest:keep.req});
+        return out; })()""")
+    check("birth date is read from the ARC (YYMMDD, century from the 7th digit or guessed)",
+          ar["parse"] == ["2004-06-01","2004-06-01","1998-12-31","",""], ar["parse"])
+    check("ARC 040601-… is 22, not under 19, even when the saved birth date is wrong; a note shows the difference",
+          ar["adult"] == [True, True] and ar["child"], ar)
+    check("saving the information change takes the birth date from the ARC", ar["saved"] and ar["dob"] == "2004-06-01", ar)
+
     print("Daily closing: payment methods however written")
     pk = pg.evaluate("['card','Card',' CARD ','카드','刷卡','cash','현금','bank transfer','Transfer','이체','alipay','WeChat','kakaopay','',null].map(dcPayKey)")
     check("Card / 카드 / 刷卡 count as card, 현금 as cash, 이체 as transfer; kakaopay is 'other' (shown), only empty is not paid",

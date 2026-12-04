@@ -4561,9 +4561,38 @@ function copyTextToClipboard(text, msg){
   try{ navigator.clipboard.writeText(text).then(done, fallback); }catch(e){ fallback(); }
 }
 /* Information change to an ARC is only accepted from age 19 */
+/* Birth date from an ARC / resident number: the first 6 digits are YYMMDD. The 7th digit gives
+   the century (1,2,5,6 → 1900s · 3,4,7,8 → 2000s); when it's missing or gives an impossible age,
+   the year is guessed (04 → 2004, 98 → 1998). Returns 'YYYY-MM-DD' or ''. */
+function birthFromArc(num){
+  const d = String(num||'').replace(/\D/g,''); if(d.length<6) return '';
+  const yy = +d.slice(0,2), mm = +d.slice(2,4), dd = +d.slice(4,6), g = d[6] || '';
+  if(mm<1 || mm>12 || dd<1 || dd>31) return '';
+  const iso = y=>{ const dt = new Date(Date.UTC(y, mm-1, dd)); return dt.getUTCMonth()===mm-1 ? dt.toISOString().slice(0,10) : ''; };
+  const ok = v=>{ if(!v) return false; const a = calcAge(v); return a!==null && a>=0 && a<=100; };
+  let v = '';
+  if(/[3478]/.test(g)) v = iso(2000+yy); else if(/[1256]/.test(g)) v = iso(1900+yy);
+  if(!ok(v)){ const nowYY = new Date().getFullYear() % 100; v = iso((yy<=nowYY ? 2000 : 1900) + yy); }
+  return ok(v) ? v : '';
+}
+/* Information change to an ARC is only accepted from age 19. The ARC typed in is the official
+   card, so its birth date counts — the saved birth date is only used while the ARC is incomplete. */
 function idChangeUnder19(){
-  const c = getCustomer(idChangeCustomerId); const a = c ? calcAge(c.dob) : null;
-  return {age:a, bad: a!==null && a<19};
+  const c = getCustomer(idChangeCustomerId), inp = document.getElementById('idc_arcNumber');
+  const arcDob = birthFromArc(inp ? inp.value : '');
+  const a = arcDob ? calcAge(arcDob) : (c ? calcAge(c.dob) : null);
+  return {age:a, bad: a!==null && a<19, arcDob, savedDob: c && isIsoDate(c.dob) ? String(c.dob).slice(0,10) : ''};
+}
+function idChangeDobNote(r){
+  const inp = document.getElementById('idc_arcNumber'); if(!inp) return;
+  let n = document.getElementById('idc_dobNote');
+  const show = !!r.arcDob && !r.bad && r.arcDob!==r.savedDob;
+  if(!show){ if(n) n.remove(); return; }
+  if(!n){ n = document.createElement('div'); n.id = 'idc_dobNote'; n.className = 'idc-dob-note'; (document.getElementById('idc_ageWarn') || inp).insertAdjacentElement('afterend', n); }
+  const zh = LANG==='zh';
+  n.textContent = r.savedDob
+    ? (zh ? `ARC 上的出生日期 ${r.arcDob}（${r.age} 岁）和资料里的 ${r.savedDob} 不一样 — 保存后会改成 ARC 上的日期` : `Birth date on the ARC is ${r.arcDob} (${r.age} years old), the profile says ${r.savedDob} — saving updates it to the ARC date`)
+    : (zh ? `ARC 上的出生日期 ${r.arcDob}（${r.age} 岁）— 保存后会填进资料` : `Birth date on the ARC: ${r.arcDob} (${r.age} years old) — saved to the profile`);
 }
 function idChangeAgeWarn(){
   const inp = document.getElementById('idc_arcNumber'); if(!inp) return false;
@@ -4574,6 +4603,7 @@ function idChangeAgeWarn(){
     w.lastChild.textContent = LANG==='zh' ? '客户 '+r.age+' 岁。仅年满19岁方可办理变更为外国人登记证（ARC）。' : 'Customer is '+r.age+' years old. An Information change to a Resident Card (ARC) is only accepted from age 19.';
     inp.style.borderColor = 'var(--red)';
   } else { if(w) w.remove(); inp.style.borderColor = ''; }
+  idChangeDobNote(r);
   return bad;
 }
 function openCustomerDetail(id){
@@ -5431,6 +5461,7 @@ function saveIdChangeRequest(){
   cust.idChangeRequest = {requestedDate: date, handledBy, status:'completed', completedDate: date, previousIdNumber, newIdNumber: arcNumber};
   cust.idType = 'ARC'; // the whole point of this — reflect the actual outcome right away
   cust.idNumber = arcNumber; // swap the stored ID number from the old passport number to the new ARC number
+  { const ad = birthFromArc(arcNumber); if(ad) cust.dob = ad; } // the ARC's birth date is the official one
   saveDB(DB);
   toast(t('toast.idChangeCompleted'));
   renderNav();
