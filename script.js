@@ -688,12 +688,35 @@ function splitRowUpdate(prefix){
   document.getElementById(prefix+'_splitLabel').textContent = zh ? '分开付款（两种方式）' : 'Split payment (2 methods)';
   const sum = (Number(a1.value)||0) + (Number(a2.value)||0), hint = document.getElementById(prefix+'_splitHint');
   const m1 = document.getElementById(prefix+'_splitM1').value, m2 = document.getElementById(prefix+'_splitM2').value;
+  // a card part can carry card tax: the box here is the same "Tax (card)" field of the form
+  const hasCard = m1==='card' || m2==='card', taxWrap = document.getElementById(prefix+'_splitTaxWrap');
+  const taxMain = document.getElementById(prefix+'_tax'), taxHere = document.getElementById(prefix+'_splitTax');
+  if(taxWrap){
+    taxWrap.hidden = !hasCard;
+    taxWrap.querySelector('label').textContent = zh ? '刷卡税费' : 'Card tax';
+    if(document.activeElement!==taxHere) taxHere.value = (Number(taxMain.value)||0) ? taxMain.value : '';
+  }
   hint.classList.remove('ok','bad');
   if(m1===m2){ hint.textContent = zh ? '两种付款方式不能一样' : 'Choose two different methods'; hint.classList.add('bad'); }
   else if(a1.value===''){ hint.textContent = zh ? `先填第一笔金额 · 总价 ${fmtWon(total)}` : `Type the first amount · total ${fmtWon(total)}`; }
-  else if(sum===total){ hint.textContent = (zh ? '合计 ' : 'Together ') + fmtWon(sum) + ' ✓'; hint.classList.add('ok'); }
-  else { hint.textContent = zh ? `合计 ${fmtWon(sum)} · 总价是 ${fmtWon(total)}（差 ${fmtWon(Math.abs(total-sum))}）` : `Together ${fmtWon(sum)} · total is ${fmtWon(total)} (${fmtWon(Math.abs(total-sum))} ${sum<total?'short':'over'})`; hint.classList.add('bad'); }
+  else if(sum===total){ const tx = Number(taxMain && taxMain.value)||0; hint.textContent = (zh ? '合计 ' : 'Together ') + fmtWon(sum) + ' ✓' + (tx>0 ? (zh ? `（含刷卡税费 ${fmtWon(tx)}）` : ` (incl. card tax ${fmtWon(tx)})`) : ''); hint.classList.add('ok'); }
+  else {
+    hint.textContent = zh ? `合计 ${fmtWon(sum)} · 总价是 ${fmtWon(total)}（差 ${fmtWon(Math.abs(total-sum))}）` : `Together ${fmtWon(sum)} · total is ${fmtWon(total)} (${fmtWon(Math.abs(total-sum))} ${sum<total?'short':'over'})`; hint.classList.add('bad');
+    // paid more by card than the plan costs → offer to count the extra as card tax
+    if(hasCard && sum>total){
+      const extra = sum - total, b = document.createElement('button');
+      b.type = 'button'; b.className = 'split-taxfix';
+      b.textContent = zh ? `把 ${fmtWon(extra)} 记为刷卡税费` : `Add ${fmtWon(extra)} as card tax`;
+      b.onclick = ()=>{ taxMain.value = String((Number(taxMain.value)||0) + extra); taxMain.dispatchEvent(new Event('input', {bubbles:true})); };
+      hint.append(' ', b);
+    }
+  }
 }
+document.addEventListener('input', e=>{
+  const m = (e.target.id || '').match(/^(p3|pa)_splitTax$/); if(!m) return;
+  const main = document.getElementById(m[1]+'_tax'); main.value = e.target.value==='' ? '0' : e.target.value;
+  main.dispatchEvent(new Event('input', {bubbles:true}));
+});
 function splitRowReset(prefix, svc){
   const grp = document.getElementById(prefix+'_paymentMethod_group');
   const m1 = document.getElementById(prefix+'_splitM1'), m2 = document.getElementById(prefix+'_splitM2');

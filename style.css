@@ -1878,3 +1878,10 @@ html[data-theme="dark"] .dc-sum-all{background:rgba(148,163,184,.1)}
 @media (max-width:720px){.dc-wr{grid-template-columns:1fr auto}.dc-wr .py{justify-content:flex-start}}
 /* Information change: birth date read from the ARC */
 .idc-dob-note{margin-top:8px;padding:8px 11px;border-radius:10px;background:rgba(37,99,235,.07);color:var(--blue);font-size:12.5px;font-weight:600}
+/* split payment: card tax box + "add as card tax" fix */
+.split-tax{display:flex;align-items:center;gap:8px;flex:0 1 210px}
+.split-tax[hidden]{display:none!important}
+.split-tax label{margin:0;font-size:12px;font-weight:700;color:var(--text-soft);white-space:nowrap}
+.split-tax .currency-input-wrap{flex:1;min-width:0}
+.split-taxfix{margin-left:6px;padding:3px 10px;border-radius:999px;border:1px solid currentColor;background:#fff;color:var(--blue);font-size:12px;font-weight:700;cursor:pointer}
+.split-taxfix:hover{background:rgba(37,99,235,.08)}

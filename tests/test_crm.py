@@ -598,6 +598,26 @@ def run(b):
           spr["saved"][0] == "cash" and spr["saved"][2] == 36000 and "card" in spr["saved"][3] and spr["dc"] == [True, True, True], spr)
     check("editing the customer shows the split again", spr["reopen"] == ["__split", True, "16000"], spr["reopen"])
 
+    print("Split payment: card tax")
+    stx = pg.evaluate("""(()=>{ const c = DB.customers.find(c=>{const a=activeSubscriptionFor(c.id); return a && a.type==='prepaid';}); const out = {};
+        closeAllModals(); openPrepaidAssignModal(c.id, 'recharge');
+        const set = (id,v)=>{ const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('input', {bubbles:true})); };
+        set('pa_price', 36000);
+        document.querySelector('#pa_paymentMethod_group [data-val="__split"]').click();
+        out.taxShown = !document.getElementById('pa_splitTaxWrap').hidden;
+        set('pa_splitA1', '20000'); set('pa_splitA2', '17600');
+        const fix = document.querySelector('#pa_splitHint .split-taxfix'); out.offer = !!fix;
+        fix.click();
+        out.after = [document.getElementById('pa_tax').value, document.getElementById('pa_splitTax').value, document.getElementById('pa_splitHint').classList.contains('ok'), prepaidTotal('pa')];
+        set('pa_splitTax', '500'); out.mirror = document.getElementById('pa_tax').value;
+        const m2 = document.getElementById('pa_splitM2'); m2.value = 'transfer'; m2.dispatchEvent(new Event('change', {bubbles:true}));
+        out.hiddenNoCard = document.getElementById('pa_splitTaxWrap').hidden;
+        closeAllModals(); return out; })()""")
+    check("split with card: a Card tax box shows, and paying too much by card offers 'Add ₩1,600 as card tax'",
+          stx["taxShown"] and stx["offer"] and stx["after"] == ["1600","1600",True,37600], stx)
+    check("the split's card tax box is the form's Tax (card) field, and hides when no part is card",
+          stx["mirror"] == "500" and stx["hiddenNoCard"], stx)
+
     print("Information change: age from the ARC")
     ar = pg.evaluate("""(()=>{ const c = DB.customers.find(c=>c.idType!=='ARC') || DB.customers[0]; const keep = {dob:c.dob, idType:c.idType, idNumber:c.idNumber, req:c.idChangeRequest};
         const out = {}; c.dob = '2020-04-16';
