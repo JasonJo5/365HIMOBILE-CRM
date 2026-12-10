@@ -88,6 +88,7 @@ def open_app(b, seed, lang="en", server=False):
     pg.on("pageerror", lambda e: errs.append(str(e)))
     pg.on("dialog", lambda dlg: dlg.accept())
     pg.route("**/cdnjs.cloudflare.com/**", lambda r: r.fulfill(status=200, body="window.XLSX={utils:{}};", content_type="application/javascript"))
+    pg.route("**/cdn.sheetjs.com/**", lambda r: r.fulfill(status=200, body="window.XLSX={utils:{}};", content_type="application/javascript"))
     pg.goto(f"http://127.0.0.1:{SITE_PORT}/index.html")
     if server:
         pg.evaluate("(l)=>{localStorage.clear();localStorage.setItem('himobile_crm_lang',l)}", lang); pg.reload(); pg.wait_for_timeout(400)
@@ -843,6 +844,37 @@ def run(b):
     pg.evaluate("pushToServer()"); pg.wait_for_timeout(1500)
     check("...and on the server too", srv_snap("c6")[0] is not None and len(srv_snap("c6")[1]) == len(json.loads(b6)[1]))
     check("no script errors while syncing", not errs, errs[:3])
+    ctx.close()
+
+    print("Scripts")
+    html = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
+    js_files = sorted(f for f in os.listdir(os.path.join(ROOT, "js")) if f.endswith(".js"))
+    tags = [l.split('"')[1].split("?")[0] for l in html.splitlines() if l.startswith('<script src="js/')]
+    check("index.html loads every file in js/, in order, each once", tags == ["js/" + f for f in js_files], tags)
+
+    print("Dates in Korea time (no day lost to UTC)")
+    ctx, pg, errs = open_app(b, seed)
+    r = pg.evaluate("""()=>{
+        const pad=n=>String(n).padStart(2,'0'), now=new Date();
+        const ago19 = days=>{ const d=new Date(now.getFullYear()-19, now.getMonth(), now.getDate()+days); return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); };
+        const soon = {id:'tmp_u19', name:'TMP', dob: ago19(10)};
+        DB.customers.push(soon); const e = eligPostpaidConversion(soon); DB.customers.pop();
+        return {b1: birthdayAtAgeISO('2008-01-15',19), b2: birthdayAtAgeISO('2008-02-29',19),
+                t1: parseFlexibleDate('Dec 5, 2026'), t2: parseFlexibleDate(new Date(2026,11,5)), t3: parseFlexibleDate('2026/12/5'),
+                ageToday: calcAge(ago19(0)), ageTomorrow: calcAge(ago19(1)), soonDays: e.days, soonStatus: e.status};
+    }""")
+    check("19th birthday is the real date (2008-01-15 -> 2027-01-15)", r["b1"] == "2027-01-15", r)
+    check("29 Feb birthday -> 1 Mar in a non-leap year", r["b2"] == "2027-03-01", r)
+    check("text date 'Dec 5, 2026' imports as 2026-12-05", r["t1"] == "2026-12-05" and r["t2"] == "2026-12-05" and r["t3"] == "2026-12-05", r)
+    check("turns 19 today = 19; tomorrow = still 18", r["ageToday"] == 19 and r["ageTomorrow"] == 18, r)
+    check("'turns 19 in 10 days' really says 10 days", r["soonDays"] == 10 and r["soonStatus"] == "soon", r)
+    pg.evaluate("goTo('sheet')"); pg.wait_for_timeout(200)
+    pg.evaluate("showRemoteUpdatePill()")
+    shown = pg.evaluate("getComputedStyle(document.getElementById('remoteUpdatePill')).display!=='none'")
+    pg.click("#remoteUpdatePill"); pg.wait_for_timeout(200)
+    gone = pg.evaluate("document.getElementById('remoteUpdatePill').style.display==='none' && document.querySelectorAll('#sheetTable tbody tr').length>0")
+    check("Sheet View shows 'Updated on another computer' and Refresh redraws it", shown and gone, [shown, gone])
+    check("no script errors in the date checks", not errs, errs[:3])
     ctx.close()
 
 def main():

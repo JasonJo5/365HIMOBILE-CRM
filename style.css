@@ -2,7 +2,7 @@
 @import url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.css");
 
 :root{
-  /* names kept so script.js inline styles keep working */
+  /* names kept so the scripts' inline styles keep working */
   --navy:#14181f;
   --navy-2:#1e2733;
   --navy-light:#2a3441;
@@ -1885,3 +1885,12 @@ html[data-theme="dark"] .dc-sum-all{background:rgba(148,163,184,.1)}
 .split-tax .currency-input-wrap{flex:1;min-width:0}
 .split-taxfix{margin-left:6px;padding:3px 10px;border-radius:999px;border:1px solid currentColor;background:#fff;color:var(--blue);font-size:12px;font-weight:700;cursor:pointer}
 .split-taxfix:hover{background:rgba(37,99,235,.08)}
+
+/* "Updated on another computer · Refresh" (background sync brought changes; screen not redrawn) */
+.remote-update-pill{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:9000;display:inline-flex;align-items:center;gap:8px;
+  padding:9px 16px;border:0;border-radius:999px;background:var(--navy);color:#fff;font:inherit;font-size:13px;font-weight:600;
+  box-shadow:var(--shadow-md);cursor:pointer;animation:rupIn .25s var(--ease)}
+.remote-update-pill:hover{background:var(--navy-light)}
+.remote-update-pill svg{width:15px;height:15px;flex:none}
+html[data-theme="dark"] .remote-update-pill{background:var(--blue);}
+@keyframes rupIn{from{opacity:0;transform:translate(-50%,-8px)}to{opacity:1;transform:translate(-50%,0)}}

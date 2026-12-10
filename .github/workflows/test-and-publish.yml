@@ -50,10 +50,19 @@ jobs:
       - name: Collect the website files (nothing else is published)
         run: |
           mkdir _site
-          cp index.html script.js style.css _site/
+          cp index.html style.css _site/
+          cp -r js _site/
           for f in *.jpg *.jpeg *.png *.svg *.ico *.webmanifest; do [ -e "$f" ] && cp "$f" _site/; done
           [ -d forms ] && cp -r forms _site/
-          ls -la _site
+          ls -la _site _site/js
+      - name: Stamp this commit's code on every file link (no more stale-cache mix-ups)
+        # style.css?v=... and js/NN-*.js?v=... get this commit's code, so every browser fetches the
+        # new files together right after a publish — no manual ?v= bumping needed any more.
+        run: |
+          V="${GITHUB_SHA::8}"
+          sed -i -E "s#(href=\"style\.css)\?v=[^\"]*#\1?v=$V#; s#(src=\"js/[^\"?]+\.js)\?v=[^\"]*#\1?v=$V#g" _site/index.html
+          grep -nE 'style\.css\?v=|js/.*\.js\?v=' _site/index.html
+          if grep -nE '(style\.css|js/[^"]+\.js)\?v=' _site/index.html | grep -v "?v=$V"; then echo "a file link was not stamped"; exit 1; fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
       - id: deployment

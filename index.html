@@ -4,8 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>365Himobile 客户管理系统</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<link rel="stylesheet" href="style.css?v=20261205a">
+<!-- SheetJS 0.20.3 from SheetJS's own CDN (the cdnjs/npm copies stopped at 0.18.5, which has known security bugs when opening crafted Excel files) -->
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<link rel="stylesheet" href="style.css?v=20261210a">
 </head>
 <body>
 
@@ -1180,6 +1181,17 @@
   <div id="statBreakdownBody" style="padding:4px 2px;"></div>
 </div>
 
-<script src="script.js?v=20261205a"></script>
+<!-- The CRM's scripts, in this order (one shared scope). The ?v= codes are replaced with the
+     commit code automatically when GitHub publishes, so a browser never mixes old and new files. -->
+<script src="js/01-core.js?v=20261210a"></script>
+<script src="js/02-plans.js?v=20261210a"></script>
+<script src="js/03-screens.js?v=20261210a"></script>
+<script src="js/04-customer-forms.js?v=20261210a"></script>
+<script src="js/05-reminders-reports.js?v=20261210a"></script>
+<script src="js/06-print.js?v=20261210a"></script>
+<script src="js/07-app.js?v=20261210a"></script>
+<script src="js/08-ui-helpers.js?v=20261210a"></script>
+<script src="js/09-daily-closing.js?v=20261210a"></script>
+<script src="js/10-start.js?v=20261210a"></script>
 </body>
 </html>
