@@ -319,6 +319,10 @@ select.select-input:focus{border-color:var(--blue);outline:none;}
      up repeating on every one of those extra pages. */
   .app{display:none !important;}
   .overlay{display:none !important;}
+  /* Only the form itself prints: every other thing hung on <body> — the toast ("Information change
+     done…"), the "Updated on another computer · Refresh" button, the Undo bar, error box, menus and
+     date pickers — is left off the paper. */
+  body > *:not(#printOverlay){display:none !important;}
   #printOverlay{display:block !important;position:static;left:0;top:0;margin:0;
     -webkit-print-color-adjust:exact;print-color-adjust:exact;color-adjust:exact;}
   .print-page{box-shadow:none;margin:0;page-break-inside:avoid;}

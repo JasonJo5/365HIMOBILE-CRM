@@ -874,6 +874,11 @@ def run(b):
     pg.click("#remoteUpdatePill"); pg.wait_for_timeout(200)
     gone = pg.evaluate("document.getElementById('remoteUpdatePill').style.display==='none' && document.querySelectorAll('#sheetTable tbody tr').length>0")
     check("Sheet View shows 'Updated on another computer' and Refresh redraws it", shown and gone, [shown, gone])
+    pg.evaluate("showRemoteUpdatePill(); toast('Information change done'); document.getElementById('printOverlay').innerHTML='<div class=print-page>FORM</div>'")
+    pg.emulate_media(media="print")
+    vis = pg.evaluate("""()=>[...document.body.children].filter(e=>getComputedStyle(e).display!=='none').map(e=>e.id||e.className)""")
+    pg.emulate_media(media="screen")
+    check("printing shows only the form (no toast / refresh button on the paper)", vis == ["printOverlay"], vis)
     check("no script errors in the date checks", not errs, errs[:3])
     ctx.close()
 
