@@ -92,7 +92,7 @@ def open_app(b, seed, lang="en", server=False):
     pg.goto(f"http://127.0.0.1:{SITE_PORT}/index.html")
     if server:
         pg.evaluate("(l)=>{localStorage.clear();localStorage.setItem('himobile_crm_lang',l)}", lang); pg.reload(); pg.wait_for_timeout(400)
-        pg.fill("#lockServerUrl", API); pg.fill("#lockPassword", "2052"); pg.click("#lockUnlockBtn")
+        pg.fill("#lockServerUrl", API); pg.fill("#lockPassword", "test-only-key"); pg.click("#lockUnlockBtn")
         pg.wait_for_function("document.getElementById('appRoot').style.display!=='none'", timeout=15000); pg.wait_for_timeout(2000)
     else:
         pg.evaluate("(a)=>{localStorage.clear();localStorage.setItem('himobile_crm_v1',JSON.stringify(a[0]));localStorage.setItem('himobile_unlocked','1');localStorage.setItem('himobile_crm_lang',a[1]);}", [seed, lang])

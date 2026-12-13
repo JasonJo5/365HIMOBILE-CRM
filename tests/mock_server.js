@@ -1,7 +1,8 @@
 // Minimal stand-in for himobile-crm-server: same endpoints, upsert-only /api/sync,
 // cascade delete, API key check. In-memory only. Used for testing the frontend.
 const http = require('http');
-const KEY = '2052';
+// Made-up key for the local test server only — NOT the shop server's key (never put the real one here).
+const KEY = 'test-only-key';
 let db = { customers: new Map(), services: new Map(), templates: [], reminderState: {} };
 const log = [];
 function send(res, code, obj){
