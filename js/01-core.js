@@ -1267,10 +1267,7 @@ function renderSheetPage(){
     el.addEventListener('click', e=>{
       e.stopPropagation();
       const custId = el.getAttribute('data-freeze-toggle');
-      if(confirm(LANG==='zh'?`确定要为「${getCustomer(custId)?.name||''}」解除暂停吗？`:`Unfreeze this SIM for ${getCustomer(custId)?.name||'this customer'}?`)){
-        unfreezeSim(custId, false);
-        renderSheetPage();
-      }
+      unfreezeSim(custId, false); // asks for the customer's name, then redraws Sheet View
     });
   });
   if(scrollWrap && savedScrollLeft!==undefined){

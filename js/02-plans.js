@@ -65,13 +65,18 @@ function computeDelta(current, previous){
    more than once across a contract, as long as the total across all of them stays within the
    cap. Rules + saving: checkFreeze / applyFreeze in js/04-customer-forms.js. */
 const MAX_FREEZE_DAYS = 60;
+/* Freezes saved from Dec 17 2026 on have excl:true — their endDate is the day the SIM works
+   again (Dec 20 → Feb 18 = 60 days). Older ones counted the endDate as a frozen day too. */
+function freezeLastDay(f){ return f.excl ? addDaysISO(f.endDate, -1) : f.endDate; }
+function freezeDays(f){ return Math.max(0, daysBetween(f.startDate, freezeLastDay(f)) + 1); }
 function currentFreezeFor(svc){
   const today = todayISO();
-  return (svc.freezes||[]).find(f=> f.startDate<=today && today<=f.endDate) || null;
+  return ((svc && svc.freezes) || []).find(f=> f.startDate<=today && today<=freezeLastDay(f)) || null;
 }
 function isServiceCurrentlyFrozen(svc){ return !!currentFreezeFor(svc); }
-function totalFrozenDaysUsed(svc){
-  return (svc.freezes||[]).reduce((sum,f)=> sum + (daysBetween(f.startDate, f.endDate)+1), 0);
+/* frozen days used on this contract (leaving out `except`, the freeze being edited) */
+function totalFrozenDaysUsed(svc, except){
+  return ((svc && svc.freezes) || []).filter(f=> f!==except).reduce((sum,f)=> sum + freezeDays(f), 0);
 }
 function computedStatus(svc){
   // a subscription that's been explicitly superseded (via Change Plan / Change to Postpaid /

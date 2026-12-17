@@ -852,7 +852,7 @@ def run(b):
     tags = [l.split('"')[1].split("?")[0] for l in html.splitlines() if l.startswith('<script src="js/')]
     check("index.html loads every file in js/, in order, each once", tags == ["js/" + f for f in js_files], tags)
 
-    print("Freeze SIM (postpaid only, max 60 days, end date moves back)")
+    print("Freeze SIM (postpaid only, max 60 days, To = day the SIM works again)")
     ctx, pg, errs = open_app(b, seed)
     r = pg.evaluate("""()=>{
         const T = todayISO(), A = n=> addDaysISO(T, n);
@@ -862,45 +862,53 @@ def run(b):
         DB.services.push(svc);
         DB.services.push({id:'fzps', customerId:'fzp', type:'prepaid', isActive:true, activationDate:A(-10), expiryDate:A(80), durationDays:90});
         const out = {};
-        out.c61 = checkFreeze(svc, A(1), A(61)); out.c60 = checkFreeze(svc, A(1), A(60));
-        out.len31 = freezeLenText(31); out.len61 = freezeLenText(61);
+        out.c61 = checkFreeze(svc, A(1), A(62)); out.c60 = checkFreeze(svc, A(1), A(61));
+        out.dec = daysBetween('2026-12-20','2027-02-18');
+        out.same = checkFreeze(svc, A(1), A(1)).ok;
+        out.len31 = freezeLenText(31);
         const orig = svc.expiryDate;
-        const r1 = applyFreeze('fzc', A(10), A(40));  // 31 days
-        out.after1 = {ok:r1.ok, exp:svc.expiryDate, want:addDaysISO(orig,31), dur:svc.durationDays, n:svc.freezes.length};
-        out.overlap = applyFreeze('fzc', A(40), A(45)).ok;
-        out.over = checkFreeze(svc, A(50), A(79));    // 30 more -> 61 total
-        out.ok29 = checkFreeze(svc, A(50), A(78)).ok; // 29 more -> 60 total
+        const r1 = applyFreeze('fzc', A(10), A(40));  // 30 days (A(40) = works again)
+        out.after1 = {ok:r1.ok, exp:svc.expiryDate, want:addDaysISO(orig,30), dur:svc.durationDays, n:svc.freezes.length, days:freezeDays(r1.freeze)};
+        out.overlap = applyFreeze('fzc', A(39), A(45)).ok;
+        out.touch = checkFreeze(svc, A(40), A(41)).ok;  // starts the day the SIM works again: fine
+        out.over = checkFreeze(svc, A(50), A(81));      // 31 more -> 61 total
+        out.ok30 = checkFreeze(svc, A(50), A(80)).ok;   // 30 more -> 60 total
         out.copy = freezeCopyText(getCustomer('fzc'), r1.freeze);
         out.wantCopy = '01079802226 / 050227 / 일시정지: ' + A(10).replace(/-/g,'') + '-' + A(40).replace(/-/g,'');
+        const e1 = editFreeze(svc, r1.freeze, A(10), A(30)); // 20 days now
+        out.edit = {ok:e1.ok, exp:svc.expiryDate, want:addDaysISO(orig,20), dur:svc.durationDays};
         endFreezeEarly(svc, r1.freeze);              // cancel the upcoming one
         out.afterCancel = {exp:svc.expiryDate, orig, n:svc.freezes.length, dur:svc.durationDays};
-        const r2 = applyFreeze('fzc', A(-5), A(5));  // 11 days, on now
+        const r2 = applyFreeze('fzc', A(-5), A(5));  // 10 days, on now
         const frozenNow = isServiceCurrentlyFrozen(svc);
-        endFreezeEarly(svc, r2.freeze);              // unfreeze today: 5 days were frozen
-        out.afterEarly = {exp:svc.expiryDate, want:addDaysISO(orig,5), end:svc.freezes[0].endDate, wantEnd:A(-1), frozenNow, nowAfter:isServiceCurrentlyFrozen(svc)};
+        endFreezeEarly(svc, r2.freeze);              // unfreeze today: 5 days were frozen, works again today
+        out.afterEarly = {exp:svc.expiryDate, want:addDaysISO(orig,5), end:svc.freezes[0].endDate, wantEnd:A(0), frozenNow, nowAfter:isServiceCurrentlyFrozen(svc)};
+        const old = {startDate:A(-5), endDate:A(5)};  // saved before Dec 2026: end day counted as frozen
+        out.oldf = {days:freezeDays(old), now:isServiceCurrentlyFrozen({freezes:[old]})};
         out.prepaid = checkFreeze(activeSubscriptionFor('fzp'), A(1), A(10)).ok;
         out.afterEnd = checkFreeze(svc, addDaysISO(svc.expiryDate,1), addDaysISO(svc.expiryDate,5)).ok;
         out.beforeStart = checkFreeze(svc, A(-40), A(-35)).ok;
-        // clean the test freezes off so the UI test starts fresh
-        svc.freezes = []; svc.expiryDate = orig; svc.durationDays = 365; saveDB(DB);
+        svc.freezes = []; svc.expiryDate = orig; svc.durationDays = 365; saveDB(DB); hideUndo();
         return out;
     }""")
-    check("61 days is blocked ('over 60 days')", (not r["c61"]["ok"]) and "60" in r["c61"]["error"], r["c61"])
-    check("60 days is allowed and shows the new contract end", r["c60"]["ok"] and r["c60"]["days"] == 60, r["c60"])
+    check("Dec 20 -> Feb 18 counts as 60 days", r["dec"] == 60 and r["c60"]["ok"] and r["c60"]["days"] == 60, [r["dec"], r["c60"]])
+    check("61 days is blocked ('over 60 days'); To must be after From", (not r["c61"]["ok"]) and "60" in r["c61"]["error"] and r["same"] is False, r["c61"])
     check("length text: 31 days (≈ 1 month 1 day)", r["len31"].startswith("31 days") and "1 month 1 day" in r["len31"], r["len31"])
     a1 = r["after1"]
-    check("freezing 31 days moves the contract end back 31 days", a1["ok"] and a1["exp"] == a1["want"] and a1["dur"] == 396 and a1["n"] == 1, a1)
-    check("a freeze that overlaps another is refused", r["overlap"] is False, r["overlap"])
-    check("total over 60 days on one contract is refused; up to 60 is fine", (not r["over"]["ok"]) and r["over"]["left"] == 29 and r["ok29"], [r["over"], r["ok29"]])
-    check("copy text: phone / YYMMDD birthday / 일시정지: start-end", r["copy"] == r["wantCopy"], [r["copy"], r["wantCopy"]])
+    check("freezing 30 days moves the contract end back 30 days", a1["ok"] and a1["exp"] == a1["want"] and a1["dur"] == 395 and a1["n"] == 1 and a1["days"] == 30, a1)
+    check("overlapping freezes are refused; starting on the 'works again' day is fine", r["overlap"] is False and r["touch"] is True, [r["overlap"], r["touch"]])
+    check("total over 60 days on one contract is refused; up to 60 is fine", (not r["over"]["ok"]) and r["over"]["left"] == 30 and r["ok30"], [r["over"], r["ok30"]])
+    check("copy text: phone / YYMMDD birthday / 일시정지: from-to", r["copy"] == r["wantCopy"], [r["copy"], r["wantCopy"]])
+    check("editing a freeze to 20 days moves the end date to +20", r["edit"]["ok"] and r["edit"]["exp"] == r["edit"]["want"] and r["edit"]["dur"] == 385, r["edit"])
     ac = r["afterCancel"]
     check("cancelling a freeze that hasn't started puts the end date back", ac["exp"] == ac["orig"] and ac["n"] == 0 and ac["dur"] == 365, ac)
     ae = r["afterEarly"]
     check("unfreezing early keeps only the days really frozen", ae["frozenNow"] and not ae["nowAfter"] and ae["exp"] == ae["want"] and ae["end"] == ae["wantEnd"], ae)
+    check("older freezes keep their old count (end day frozen too)", r["oldf"]["days"] == 11 and r["oldf"]["now"], r["oldf"])
     check("prepaid can't be frozen; no freeze after the contract end or before its start", (not r["prepaid"]) and (not r["afterEnd"]) and (not r["beforeStart"]), [r["prepaid"], r["afterEnd"], r["beforeStart"]])
 
     # the Freeze SIM page (left menu), as staff use it
-    pg.evaluate("goTo('freeze')"); pg.wait_for_timeout(200)
+    pg.evaluate("fzReset(); goTo('freeze')"); pg.wait_for_timeout(200)
     navs = pg.evaluate("({fz:!!document.querySelector('#navMenu [data-nav=freeze]'), remTab:!!document.querySelector('#reminderTabs [data-tab=freeze]')})")
     check("Freeze SIM is its own page in the left menu (not a Reminders tab)", navs["fz"] and not navs["remTab"], navs)
     pg.fill("#fzSearch", "7980"); pg.wait_for_timeout(100)
@@ -909,22 +917,44 @@ def run(b):
     prepaid_disabled = pg.evaluate("[...document.querySelectorAll('#fzResults .fz-hit')].every(b=>b.disabled)")
     pg.fill("#fzSearch", "freeze test"); pg.wait_for_timeout(100)
     pg.click("[data-fz-pick='fzc']"); pg.wait_for_timeout(100)
-    d = pg.evaluate("({s:addDaysISO(todayISO(),1), e61:addDaysISO(todayISO(),61), e31:addDaysISO(todayISO(),31)})")
+    d = pg.evaluate("({s:addDaysISO(todayISO(),1), e61:addDaysISO(todayISO(),62), e31:addDaysISO(todayISO(),32), e20:addDaysISO(todayISO(),21)})")
     pg.fill("#fzStart", d["s"]); pg.fill("#fzEnd", d["e61"]); pg.wait_for_timeout(100)
     p61 = pg.evaluate("({t:document.getElementById('fzPreview').textContent, dis:document.getElementById('fzSave').disabled})")
-    pg.fill("#fzEnd", d["e31"]); pg.wait_for_timeout(100)
+    pg.fill("#fzSearch", ""); pg.wait_for_timeout(100)
+    cleared = pg.evaluate("!document.getElementById('fzStart') && !document.querySelector('.fz-detail')")
+    pg.fill("#fzSearch", "freeze test"); pg.click("[data-fz-pick='fzc']"); pg.wait_for_timeout(100)
+    pg.click("#fzCancel"); pg.wait_for_timeout(100)
+    cancelled = pg.evaluate("document.getElementById('fzSearch').value==='' && !document.querySelector('.fz-detail')")
+    pg.fill("#fzSearch", "freeze test"); pg.click("[data-fz-pick='fzc']"); pg.wait_for_timeout(100)
+    pg.fill("#fzStart", d["s"]); pg.fill("#fzEnd", d["e31"]); pg.wait_for_timeout(100)
     p31 = pg.evaluate("({t:document.getElementById('fzPreview').textContent, dis:document.getElementById('fzSave').disabled})")
-    check("tab: search by phone finds the customer", any("FREEZE TEST" in h for h in hits), hits)
-    check("tab: prepaid customers show but can't be picked", prepaid_disabled, prepaid_disabled)
-    check("tab: 61 days shows the length and blocks the button", "61 days" in p61["t"] and "60" in p61["t"] and p61["dis"], p61)
-    check("tab: 31 days shows length + new end date and allows saving", "31 days" in p31["t"] and not p31["dis"], p31)
+    check("page: search by phone finds the customer", any("FREEZE TEST" in h for h in hits), hits)
+    check("page: prepaid customers show but can't be picked", prepaid_disabled, prepaid_disabled)
+    check("page: 61 days shows the length and blocks the button", "61 days" in p61["t"] and "60" in p61["t"] and p61["dis"], p61)
+    check("page: deleting the name clears the form; Cancel clears it too", cleared and cancelled, [cleared, cancelled])
+    check("page: 31 days shows length + new end date and allows saving", "31 days" in p31["t"] and not p31["dis"], p31)
     pg.click("#fzSave"); pg.wait_for_timeout(200)
     done = pg.evaluate("({t:(document.querySelector('.fz-done code')||{}).textContent||'', list:document.querySelector('.fz-list').textContent, exp:activeSubscriptionFor('fzc').expiryDate, want:addDaysISO(addDaysISO(todayISO(),335),31)})")
-    check("tab: saving shows the copy text", done["t"].startswith("01079802226 / 050227 / 일시정지: "), done["t"])
-    check("tab: the freeze is listed under 'Starting soon' and the end date moved 31 days", "Starting soon" in done["list"] and done["exp"] == done["want"], done)
-    pg.click(".fz-list [data-fz-end]"); pg.wait_for_timeout(200)
+    check("page: saving shows the copy text", done["t"].startswith("01079802226 / 050227 / 일시정지: "), done["t"])
+    check("page: listed under 'Starting soon'; end date moved 31 days", "Starting soon" in done["list"] and done["exp"] == done["want"], done)
+    # Edit button
+    pg.evaluate("hideUndo()"); pg.click(".fz-list [data-fz-edit]"); pg.wait_for_timeout(100)
+    pg.fill("#feEnd", d["e20"]); pg.wait_for_timeout(100); pg.click("#feSave"); pg.wait_for_timeout(200)
+    ed = pg.evaluate("({exp:activeSubscriptionFor('fzc').expiryDate, want:addDaysISO(addDaysISO(todayISO(),335),20), f:activeSubscriptionFor('fzc').freezes[0].endDate})")
+    check("page: Edit changes the dates and the end date follows (31 -> 20 days)", ed["exp"] == ed["want"] and ed["f"] == d["e20"], ed)
+    # profile shows the freeze
+    pg.evaluate("openCustomerDetail('fzc')"); pg.wait_for_timeout(200)
+    banner = pg.evaluate("(document.querySelector('#detailBody .pf-freeze')||{}).textContent||''")
+    check("profile shows 'Freeze scheduled' with the dates and copy text", "Freeze scheduled" in banner and "일시정지" in banner, banner[:120])
+    pg.evaluate("closeAllModals()")
+    # Cancel freeze asks for the customer's name
+    pg.evaluate("hideUndo()"); pg.click(".fz-list [data-fz-end]"); pg.wait_for_timeout(100)
+    pg.fill("#ncInput", "FREEZE"); wrong = pg.evaluate("document.getElementById('ncOk').disabled")
+    pg.fill("#ncInput", "freeze test"); right = pg.evaluate("document.getElementById('ncOk').disabled")
+    pg.click("#ncOk"); pg.wait_for_timeout(200)
     back = pg.evaluate("({n:(activeSubscriptionFor('fzc').freezes||[]).length, exp:activeSubscriptionFor('fzc').expiryDate, want:addDaysISO(todayISO(),335)})")
-    check("tab: 'Cancel freeze' removes it and restores the end date", back["n"] == 0 and back["exp"] == back["want"], back)
+    check("Cancel freeze needs the customer's name typed (wrong name = button stays off)", wrong and not right, [wrong, right])
+    check("Cancel freeze removes it and restores the end date", back["n"] == 0 and back["exp"] == back["want"], back)
     # profile -> Freeze SIM button: same rules, and shows the copy text after saving
     pg.evaluate("openFreezeSimModal('fzc')"); pg.wait_for_timeout(100)
     pg.fill("#fz_rangeStart", d["s"]); pg.fill("#fz_rangeEnd", d["e61"]); pg.wait_for_timeout(100)
@@ -933,6 +963,46 @@ def run(b):
     pg.click("#freezeModalSave"); pg.wait_for_timeout(300)
     mdone = pg.evaluate("({shown:document.getElementById('freezeDoneOverlay')?.classList.contains('show'), t:document.getElementById('fzDoneText')?.textContent})")
     check("profile: 61 days can't be saved; 31 days saves and shows the copy text", m61 and mdone["shown"] and (mdone["t"] or "").startswith("01079802226 / 050227 / 일시정지:"), [m61, mdone])
+    pg.evaluate("closeAllModals(); document.getElementById('freezeDoneOverlay').classList.remove('show'); hideUndo()")
+    # no birthday in the profile: the freeze form asks for it and saves it to the profile
+    pg.evaluate("""()=>{ DB.customers.push({id:'fzn', name:'NO BIRTHDAY', phone:'010-3333-4444'});
+        DB.services.push({id:'fzns', customerId:'fzn', type:'postpaid', isActive:true, plan:'PLAN A', activationDate:addDaysISO(todayISO(),-20), expiryDate:addDaysISO(todayISO(),225), durationDays:245});
+        DB.customers.push({id:'fzm', name:'NO BIRTHDAY TWO', phone:'010-6666-7777'});
+        DB.services.push({id:'fzms', customerId:'fzm', type:'postpaid', isActive:true, plan:'PLAN B', activationDate:addDaysISO(todayISO(),-20), expiryDate:addDaysISO(todayISO(),225), durationDays:245});
+        DB.customers.push({id:'fzo', name:'OLD FREEZE', phone:'010-8888-9999'});
+        DB.services.push({id:'fzos', customerId:'fzo', type:'postpaid', isActive:true, plan:'PLAN C', activationDate:addDaysISO(todayISO(),-20), expiryDate:addDaysISO(todayISO(),225), durationDays:245,
+          freezes:[{startDate:addDaysISO(todayISO(),3), endDate:addDaysISO(todayISO(),20)}]});
+        saveDB(DB); fzReset(); goTo('freeze'); }""")
+    pg.fill("#fzSearch", "3333"); pg.click("[data-fz-pick='fzn']"); pg.wait_for_timeout(100)
+    pg.fill("#fzStart", d["s"]); pg.fill("#fzEnd", d["e31"]); pg.wait_for_timeout(100)
+    nodob = pg.evaluate("({box:!!document.getElementById('fzDob'), dis:document.getElementById('fzSave').disabled})")
+    pg.fill("#fzDob", "051340"); pg.wait_for_timeout(100)
+    baddob = pg.evaluate("({hint:document.getElementById('fzDobHint').textContent, dis:document.getElementById('fzSave').disabled})")
+    pg.fill("#fzDob", "050227"); pg.wait_for_timeout(100)
+    gooddob = pg.evaluate("({hint:document.getElementById('fzDobHint').textContent, dis:document.getElementById('fzSave').disabled})")
+    pg.click("#fzSave"); pg.wait_for_timeout(200)
+    saved = pg.evaluate("({dob:getCustomer('fzn').dob, t:(document.querySelector('.fz-done code')||{}).textContent||''})")
+    check("page: no birthday -> asks for it and blocks saving until it's valid", nodob["box"] and nodob["dis"] and baddob["dis"] and "6 digits" in baddob["hint"], [nodob, baddob])
+    check("page: 050227 is read as Feb 27, 2005 and can be saved", (not gooddob["dis"]) and "Feb 27, 2005" in gooddob["hint"], gooddob)
+    check("page: the birthday is saved to the profile and used in the copy text", saved["dob"] == "2005-02-27" and saved["t"].startswith("01033334444 / 050227 / 일시정지:"), saved)
+    # an older freeze without a birthday: add it from the list row
+    pg.evaluate("hideUndo()")
+    pg.fill("[data-fz-dob='fzo']", "990812"); pg.click("[data-fz-dob-save='fzo']"); pg.wait_for_timeout(200)
+    rowdob = pg.evaluate("({dob:getCustomer('fzo').dob, row:[...document.querySelectorAll('.fz-row')].map(r=>r.textContent).find(t=>t.includes('OLD FREEZE'))||''})")
+    check("list: a freeze with no birthday can get one right from its row", rowdob["dob"] == "1999-08-12" and "/ 990812 /" in rowdob["row"], rowdob)
+    pg.evaluate("openFreezeSimModal('fzm')"); pg.wait_for_timeout(100)
+    pg.fill("#fz_rangeStart", d["s"]); pg.fill("#fz_rangeEnd", d["e31"]); pg.wait_for_timeout(100)
+    m1 = pg.evaluate("({shown:getComputedStyle(document.getElementById('fz_dobWrap')).display!=='none', dis:document.getElementById('freezeModalSave').disabled})")
+    pg.fill("#fz_dob", "040227-7200083"); pg.wait_for_timeout(100)
+    pg.click("#freezeModalSave"); pg.wait_for_timeout(300)
+    m2 = pg.evaluate("({dob:getCustomer('fzm').dob, t:document.getElementById('fzDoneText')?.textContent||''})")
+    pg.evaluate("document.getElementById('freezeDoneOverlay').classList.remove('show'); closeAllModals(); runUndo()"); pg.wait_for_timeout(300)
+    m3 = pg.evaluate("({dob:getCustomer('fzm').dob||'', n:(activeSubscriptionFor('fzm').freezes||[]).length})")
+    pg.evaluate("openFreezeSimModal('fzc')"); pg.wait_for_timeout(100)
+    m4 = pg.evaluate("getComputedStyle(document.getElementById('fz_dobWrap')).display==='none'")
+    pg.evaluate("closeAllModals()")
+    check("profile freeze: birthday box only when missing; ARC number fills it; saved to profile", m1["shown"] and m1["dis"] and m2["dob"] == "2004-02-27" and "/ 040227 /" in m2["t"] and m4, [m1, m2, m4])
+    check("undo of that freeze also takes the birthday back off", m3["dob"] == "" and m3["n"] == 0, m3)
     tiles = pg.evaluate("""()=>{ const s = activeSubscriptionFor('fzc'); s.company = '청춘'; s.svcCarrierType = 'SKT알뜰폰';
         const h = profileActivePlanHtml(s, getCustomer('fzc')); const d = document.createElement('div'); d.innerHTML = h;
         const p = {type:'prepaid', company:'freeT', svcCarrierType:'LGU알뜰폰', activationDate:todayISO(), expiryDate:addDaysISO(todayISO(),89), durationDays:90};

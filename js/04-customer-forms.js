@@ -821,6 +821,7 @@ function profileActivePlanHtml(s, c){
         </div>
       </div>
     </div>
+    ${profileFreezeBannerHtml(s, c)}
     ${s.expiryDate ? `${tiles}${prev}<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;flex-wrap:wrap;">
       <div>
         <div class="muted" style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;">${t('detail.planStarted')}</div>
@@ -1142,6 +1143,8 @@ function openCustomerDetail(id){
   if(btnFreezeSim) btnFreezeSim.addEventListener('click', ()=> openFreezeSimModal(id));
   const btnUnfreezeSim = document.getElementById('btnUnfreezeSim');
   if(btnUnfreezeSim) btnUnfreezeSim.addEventListener('click', ()=> unfreezeSim(id));
+  // the frozen banner on the Current plan card: Copy / Edit / Cancel / Unfreeze / add birthday
+  wireFreezeButtons(detailBody, ()=>{ openCustomerDetail(id); if(currentPage==='freeze') renderFreezePage(); });
   const btnReqIdChange = document.getElementById('btnRequestIdChange');
   if(btnReqIdChange) btnReqIdChange.addEventListener('click', ()=> openIdChangeModal(id));
   const btnPrintIdChange = document.getElementById('btnPrintIdChange');
@@ -1565,56 +1568,94 @@ function planLabel(svc){
   return `${typeLabel}${svc.plan?' · '+escapeHtml(svc.plan):''}${svc.carrier?' · '+escapeHtml(svc.carrier):''}`;
 }
 /* Freeze SIM (postpaid only) — pauses the contract clock for a chosen stretch of time.
-   The frozen period doesn't count toward the contract, so the end date moves back by
-   exactly however many days end up frozen: freeze 2027-01-01 → 2027-01-31 (31 days) and a
-   contract ending 2027-06-30 now ends 2027-07-31. At most MAX_FREEZE_DAYS (60) per contract,
-   across all its freezes together. Both the profile's "Freeze SIM" button and the
-   Reminders → "Freeze SIM" tab use the same functions below, so the rules can't drift apart.
-   A freeze is stored on the postpaid service as {id, startDate, endDate, createdAt}; both
-   dates count as frozen days. */
+   The frozen days don't count toward the contract, so the end date moves back by exactly the
+   frozen days. Max MAX_FREEZE_DAYS (60) per contract, all its freezes together.
+   Counting (Dec 2026): From = first frozen day, To = the day the SIM works again, so
+   Dec 20 → Feb 18 = 60 days, like a calendar counts. Those freezes are saved with excl:true;
+   older ones (no excl) counted the To day as frozen too, and keep their old count
+   (freezeLastDay / freezeDays in js/02-plans.js handle both).
+   The Freeze SIM page, the profile and Sheet View all use the functions below. */
 
-/* "31 days (≈ 1 month 1 day)" — months counted as 30 days, the way the shop counts them */
+/* "60 days (≈ 2 months)" — months counted as 30 days, the way the shop counts them */
 function freezeLenText(days){
   const zh = LANG==='zh', m = Math.floor(days/30), d = days%30;
   if(zh) return `${days} 天` + (m ? `（约 ${m} 个月${d ? ` ${d} 天` : ''}）` : '');
   return `${days} day${days===1?'':'s'}` + (m ? ` (≈ ${m} month${m>1?'s':''}${d ? ` ${d} day${d>1?'s':''}` : ''})` : '');
 }
-/* Checks a planned freeze against every rule. Returns {ok, error?, days, used, left, newExpiry?}. */
-function checkFreeze(svc, start, end){
+/* the freeze on this plan, by its id (or start date for old freezes saved without an id) */
+function findFreeze(svc, key){ return ((svc && svc.freezes) || []).find(f=> (f.id && f.id===key) || f.startDate===key) || null; }
+function freezeKey(f){ return f.id || f.startDate; }
+/* Checks a planned freeze against every rule. `except` = the freeze being edited (left out of the
+   checks, and its days taken back off the end date first). Returns {ok, error?, days, used, left, newExpiry?}. */
+function checkFreeze(svc, start, end, except){
   const zh = LANG==='zh';
   const bad = (z, e, extra)=> Object.assign({ok:false, error: zh ? z : e}, extra||{});
   if(!svc || svc.type!=='postpaid' || !svc.isActive) return bad('只有生效中的后付卡套餐可以暂停', 'Only a customer with an active postpaid plan can be frozen');
-  if(!isIsoDate(start) || !isIsoDate(end)) return bad('请选择开始和结束日期', 'Choose the start and end dates');
-  if(end < start) return bad('结束日期早于开始日期', 'The end date is before the start date');
-  const days = daysBetween(start, end) + 1;
-  const used = totalFrozenDaysUsed(svc), left = Math.max(0, MAX_FREEZE_DAYS - used);
+  if(!isIsoDate(start) || !isIsoDate(end)) return bad('请选择开始和结束日期', 'Choose the From and To dates');
+  if(end <= start) return bad('结束日期要晚于开始日期', 'The To date must be after the From date');
+  const days = daysBetween(start, end);
+  const used = totalFrozenDaysUsed(svc, except), left = Math.max(0, MAX_FREEZE_DAYS - used);
   const info = {days, used, left};
+  const baseExpiry = isIsoDate(svc.expiryDate) ? (except ? addDaysISO(svc.expiryDate, -freezeDays(except)) : svc.expiryDate) : '';
   if(isIsoDate(svc.activationDate) && start < svc.activationDate)
     return bad(`开始日期早于合约开始日（${fmtDateHuman(svc.activationDate)}）`, `Starts before the contract began (${fmtDateHuman(svc.activationDate)})`, info);
-  if(isIsoDate(svc.expiryDate) && start > svc.expiryDate)
-    return bad(`合约在 ${fmtDateHuman(svc.expiryDate)} 已结束，不能在之后暂停`, `The contract ends ${fmtDateHuman(svc.expiryDate)} — can't freeze after that`, info);
-  const clash = (svc.freezes||[]).find(f=> !(end < f.startDate || start > f.endDate));
-  if(clash) return bad(`与已有的暂停重叠（${fmtDateHuman(clash.startDate)} → ${fmtDateHuman(clash.endDate)}）`, `Overlaps an existing freeze (${fmtDateHuman(clash.startDate)} → ${fmtDateHuman(clash.endDate)})`, info);
+  if(baseExpiry && start > baseExpiry)
+    return bad(`合约在 ${fmtDateHuman(baseExpiry)} 已结束，不能在之后暂停`, `The contract ends ${fmtDateHuman(baseExpiry)} — can't freeze after that`, info);
+  const last = addDaysISO(end, -1);
+  const clash = (svc.freezes||[]).find(f=> f!==except && !(last < f.startDate || start > freezeLastDay(f)));
+  if(clash) return bad(`与已有的暂停重叠（${fmtDateHuman(clash.startDate)} → ${fmtDateHuman(clash.endDate)}）`, `Overlaps another freeze (${fmtDateHuman(clash.startDate)} → ${fmtDateHuman(clash.endDate)})`, info);
   if(days > left){
     if(used) return bad(`超过 ${MAX_FREEZE_DAYS} 天上限：本合约已暂停 ${used} 天，最多还能暂停 ${left} 天`, `Over the ${MAX_FREEZE_DAYS}-day limit: this contract already has ${used} frozen days, only ${left} left`, info);
     return bad(`超过 ${MAX_FREEZE_DAYS} 天，不能暂停`, `Over ${MAX_FREEZE_DAYS} days — can't freeze`, info);
   }
-  return Object.assign({ok:true, newExpiry: isIsoDate(svc.expiryDate) ? addDaysISO(svc.expiryDate, days) : ''}, info);
+  return Object.assign({ok:true, newExpiry: baseExpiry ? addDaysISO(baseExpiry, days) : ''}, info);
 }
-/* Saves a freeze (after checking it). Returns the checkFreeze result plus {freeze, svc}. */
-function applyFreeze(customerId, start, end){
+/* Birthday typed in a freeze form when the profile has none: 050227, 2005-02-27, 20050227,
+   or an ARC number (050227-7200083, whose 7th digit gives the century). '' if not a real date. */
+function freezeParseDob(v){
+  const s = String(v||'').trim(); if(!s) return '';
+  const iso = /^\d{6}-?\d{1,7}$/.test(s) ? birthFromArc(s) : parseDobFlexible(s);
+  if(!isIsoDate(iso)) return '';
+  const day = iso.slice(0,10), d = new Date(day+'T00:00:00Z');
+  if(isNaN(d.getTime()) || d.toISOString().slice(0,10)!==day) return '';
+  const a = calcAge(day); return (a===null || a<0 || a>100) ? '' : day;
+}
+/* the little line under a birthday box: "→ Feb 27, 2005 · 21 yrs" or what's wrong */
+function freezeDobHint(raw){
+  const zh = LANG==='zh', iso = freezeParseDob(raw);
+  if(iso) return {iso, html:`<span style="color:var(--green);">→ ${fmtDateHuman(iso)} · ${calcAge(iso)} ${zh?'岁':'yrs'}</span>`};
+  if(!String(raw||'').trim()) return {iso:'', html:`<span class="muted">${zh?'复制文字需要生日，会同时保存到客户资料':'Needed for the copy text — also saved to the profile'}</span>`};
+  return {iso:'', html:`<span style="color:var(--red);">${zh?'请输入6位数字 YYMMDD，例如 050227':'Type 6 digits YYMMDD, e.g. 050227'}</span>`};
+}
+/* Saves a new freeze (after checking it). Returns the checkFreeze result plus {freeze, svc}.
+   opts.dob: a birthday to save to the profile when it has none (typed in the freeze form). */
+function applyFreeze(customerId, start, end, opts){
   const svc = activeSubscriptionFor(customerId);
   const chk = checkFreeze(svc, start, end);
   if(!chk.ok) return chk;
   const snap = undoSnapshot([customerId]);
-  const freeze = {id: uid('fz'), startDate: start, endDate: end, createdAt: todayISO()};
+  const cust = getCustomer(customerId);
+  if(cust && opts && isIsoDate(opts.dob) && !isIsoDate(cust.dob)) cust.dob = opts.dob; // undo also takes it back off
+  const freeze = {id: uid('fz'), startDate: start, endDate: end, excl: true, createdAt: todayISO()};
   svc.freezes = (svc.freezes||[]).concat([freeze]);
   // the frozen stretch doesn't count toward the contract → end date and length both move back
   if(isIsoDate(svc.expiryDate)) svc.expiryDate = addDaysISO(svc.expiryDate, chk.days);
   svc.durationDays = (Number(svc.durationDays)||0) + chk.days;
   saveDB(DB);
-  const c = getCustomer(customerId) || {};
-  offerUndo((LANG==='zh' ? '已暂停 — ' : 'SIM frozen — ') + (c.name||''), snap);
+  offerUndo((LANG==='zh' ? '已暂停 — ' : 'SIM frozen — ') + ((cust||{}).name||''), snap);
+  return Object.assign({freeze, svc}, chk);
+}
+/* Changes a freeze's dates: the end date moves by the difference in frozen days. */
+function editFreeze(svc, freeze, start, end){
+  const chk = checkFreeze(svc, start, end, freeze);
+  if(!chk.ok) return chk;
+  const snap = undoSnapshot([svc.customerId]);
+  const diff = chk.days - freezeDays(freeze);
+  freeze.startDate = start; freeze.endDate = end; freeze.excl = true;
+  if(isIsoDate(svc.expiryDate)) svc.expiryDate = addDaysISO(svc.expiryDate, diff);
+  svc.durationDays = Math.max(0, (Number(svc.durationDays)||0) + diff);
+  saveDB(DB);
+  offerUndo((LANG==='zh' ? '已修改暂停 — ' : 'Freeze changed — ') + ((getCustomer(svc.customerId)||{}).name||''), snap);
   return Object.assign({freeze, svc}, chk);
 }
 /* Ends a freeze early (or cancels one that hasn't started): only the days actually frozen stay
@@ -1622,16 +1663,17 @@ function applyFreeze(customerId, start, end){
 function endFreezeEarly(svc, freeze){
   if(!svc || !freeze) return false;
   const today = todayISO();
-  if(today > freeze.endDate) return false; // already over — nothing to change
-  const planned = daysBetween(freeze.startDate, freeze.endDate) + 1;
+  if(today > freezeLastDay(freeze)) return false; // already over — nothing to change
+  const planned = freezeDays(freeze);
   let shrinkBy;
   if(today <= freeze.startDate){
     // not started yet (or starts today) → remove it completely
     svc.freezes = (svc.freezes||[]).filter(f=> f!==freeze);
     shrinkBy = planned;
   } else {
-    freeze.endDate = addDaysISO(today, -1); // frozen up to yesterday, active again from today
-    shrinkBy = planned - (daysBetween(freeze.startDate, freeze.endDate) + 1);
+    // frozen up to yesterday, working again from today
+    freeze.endDate = freeze.excl ? today : addDaysISO(today, -1);
+    shrinkBy = planned - freezeDays(freeze);
   }
   if(isIsoDate(svc.expiryDate)) svc.expiryDate = addDaysISO(svc.expiryDate, -shrinkBy);
   svc.durationDays = Math.max(0, (Number(svc.durationDays)||0) - shrinkBy);
@@ -1643,6 +1685,147 @@ function freezeCopyText(c, f){
   const dob = c && isIsoDate(c.dob) ? c.dob.slice(2,4)+c.dob.slice(5,7)+c.dob.slice(8,10) : '';
   const ymd = d=> String(d||'').slice(0,10).replace(/-/g,'');
   return `${phone} / ${dob} / 일시정지: ${ymd(f.startDate)}-${ymd(f.endDate)}`;
+}
+/* the plan's freeze that is on now, or else the next one coming up */
+function activeOrNextFreeze(svc){
+  const today = todayISO();
+  const list = ((svc && svc.freezes) || []).filter(f=> isIsoDate(f.startDate) && freezeLastDay(f) >= today)
+    .sort((a,b)=> a.startDate.localeCompare(b.startDate));
+  return list[0] || null;
+}
+
+/* ---- "type the customer's name to confirm" (cancel / unfreeze) ---- */
+function normName(s){ return String(s||'').toUpperCase().replace(/\s+/g,''); }
+function confirmByName(customer, opts, onOk){
+  const zh = LANG==='zh';
+  let ov = document.getElementById('nameConfirmOverlay');
+  if(!ov){ ov = document.createElement('div'); ov.className = 'overlay'; ov.id = 'nameConfirmOverlay'; document.body.appendChild(ov); }
+  const name = (customer && customer.name) || '';
+  ov.innerHTML = `<div class="modal" style="max-width:460px;">
+    <div class="modal-head"><div class="modal-title">${escapeHtml(opts.title)}</div><button class="modal-close" data-nc-close>✕</button></div>
+    <div class="modal-body">
+      <div class="section-desc" style="margin-bottom:12px;">${opts.messageHtml}</div>
+      <label style="display:block;font-size:13px;font-weight:600;margin-bottom:6px;">${zh?'请输入客户姓名确认':'Type the customer\'s name to confirm'}: <b>${escapeHtml(name)}</b></label>
+      <input id="ncInput" class="fz-search" style="margin-top:0;" autocomplete="off" placeholder="${escapeHtml(name)}">
+    </div>
+    <div class="modal-foot"><button class="btn btn-ghost" data-nc-close>${zh?'返回':'Back'}</button><button class="btn btn-danger" id="ncOk" disabled>${escapeHtml(opts.button)}</button></div>
+  </div>`;
+  const inp = ov.querySelector('#ncInput'), ok = ov.querySelector('#ncOk');
+  const close = ()=> ov.classList.remove('show');
+  const matches = ()=> !!name && normName(inp.value)===normName(name);
+  inp.addEventListener('input', ()=>{ ok.disabled = !matches(); });
+  inp.addEventListener('keydown', e=>{ if(e.key==='Enter' && matches()){ close(); onOk(); } if(e.key==='Escape') close(); });
+  ok.addEventListener('click', ()=>{ if(!matches()) return; close(); onOk(); });
+  ov.querySelectorAll('[data-nc-close]').forEach(b=> b.addEventListener('click', close));
+  ov.onclick = e=>{ if(e.target===ov) close(); };
+  ov.classList.add('show');
+  setTimeout(()=> inp.focus(), 30);
+}
+/* Cancel (not started) or unfreeze (on now) — after typing the name. after() redraws the caller. */
+function cancelOrUnfreeze(svc, freeze, after){
+  if(!svc || !freeze) return;
+  const zh = LANG==='zh', c = getCustomer(svc.customerId) || {};
+  const started = freeze.startDate <= todayISO();
+  const range = `${fmtDateHuman(freeze.startDate)} → ${fmtDateHuman(freeze.endDate)}`;
+  confirmByName(c, {
+    title: started ? (zh?'解除暂停':'Unfreeze SIM') : (zh?'取消暂停':'Cancel freeze'),
+    messageHtml: started
+      ? (zh ? `${escapeHtml(c.name)} 的 SIM 将从今天起恢复使用（${range}）。合约到期日按未使用的天数提前。` : `${escapeHtml(c.name)}'s SIM works again from today (${range}). The contract end moves forward by the unused days.`)
+      : (zh ? `取消 ${escapeHtml(c.name)} 的暂停（${range}），合约到期日改回原来的日期。` : `Cancel ${escapeHtml(c.name)}'s freeze (${range}). The contract end goes back to what it was.`),
+    button: started ? (zh?'解除暂停':'Unfreeze') : (zh?'取消暂停':'Cancel freeze'),
+  }, ()=>{
+    const snap = undoSnapshot([svc.customerId]);
+    if(endFreezeEarly(svc, freeze)){
+      saveDB(DB);
+      offerUndo((started ? (zh?'已解除暂停 — ':'Unfrozen — ') : (zh?'已取消暂停 — ':'Freeze cancelled — ')) + (c.name||''), snap);
+      toast(started ? t('toast.unfreezeSaved') : (zh?'已取消暂停':'Freeze cancelled'));
+    }
+    if(after) after();
+    renderNav();
+  });
+}
+/* ---- edit a freeze's dates (pop-up) ---- */
+function openFreezeEditModal(svcId, key, after){
+  const zh = LANG==='zh';
+  const svc = DB.services.find(s=> s.id===svcId), f = findFreeze(svc, key);
+  if(!svc || !f) return;
+  const c = getCustomer(svc.customerId) || {};
+  let ov = document.getElementById('freezeEditOverlay');
+  if(!ov){ ov = document.createElement('div'); ov.className = 'overlay'; ov.id = 'freezeEditOverlay'; document.body.appendChild(ov); }
+  ov.innerHTML = `<div class="modal" style="max-width:480px;">
+    <div class="modal-head"><div class="modal-title">${uiIcon('freeze')} ${zh?'修改暂停':'Edit freeze'} — ${escapeHtml(c.name||'')}</div><button class="modal-close" data-fe-close>✕</button></div>
+    <div class="modal-body">
+      <div class="fz-dates">
+        <div class="form-field"><label>${zh?'从':'From'}</label><input type="date" id="feStart" max="9999-12-31" value="${f.startDate}"></div>
+        <div class="form-field"><label>${zh?'到（恢复使用日）':'To (SIM works again)'}</label><input type="date" id="feEnd" max="9999-12-31" value="${f.excl ? f.endDate : addDaysISO(f.endDate, 1)}"></div>
+      </div>
+      <div class="fz-preview" id="fePreview"></div>
+    </div>
+    <div class="modal-foot"><button class="btn btn-ghost" data-fe-close>${zh?'返回':'Back'}</button><button class="btn btn-primary" id="feSave">${zh?'保存':'Save'}</button></div>
+  </div>`;
+  const st = ov.querySelector('#feStart'), en = ov.querySelector('#feEnd'), sv = ov.querySelector('#feSave');
+  const upd = ()=>{ const p = freezePreviewHtml(svc, st.value, en.value, f); ov.querySelector('#fePreview').innerHTML = p.html; sv.disabled = !p.ok; };
+  [st, en].forEach(el=> ['input','change'].forEach(ev=> el.addEventListener(ev, upd)));
+  const close = ()=> ov.classList.remove('show');
+  ov.querySelectorAll('[data-fe-close]').forEach(b=> b.addEventListener('click', close));
+  ov.onclick = e=>{ if(e.target===ov) close(); };
+  sv.addEventListener('click', ()=>{
+    const res = editFreeze(svc, f, st.value, en.value);
+    if(!res.ok){ toast(res.error); upd(); return; }
+    close(); toast(zh?'暂停已修改':'Freeze updated');
+    if(after) after();
+    renderNav();
+  });
+  upd();
+  ov.classList.add('show');
+}
+/* Copy / Edit / Cancel / Unfreeze / add-birthday buttons, wherever freezes are shown. */
+function wireFreezeButtons(root, after){
+  if(!root) return;
+  root.querySelectorAll('[data-fz-copy]').forEach(b=> b.onclick = e=>{ e.stopPropagation(); copyTextToClipboard(b.getAttribute('data-fz-copy')); });
+  root.querySelectorAll('[data-fz-edit]').forEach(b=> b.onclick = e=>{
+    e.stopPropagation(); const [sid, key] = b.getAttribute('data-fz-edit').split('|'); openFreezeEditModal(sid, key, after); });
+  root.querySelectorAll('[data-fz-end]').forEach(b=> b.onclick = e=>{
+    e.stopPropagation(); const [sid, key] = b.getAttribute('data-fz-end').split('|');
+    const s = DB.services.find(x=> x.id===sid); cancelOrUnfreeze(s, findFreeze(s, key), after); });
+  root.querySelectorAll('[data-fz-dob-save]').forEach(b=> b.onclick = e=>{
+    e.stopPropagation();
+    const id = b.getAttribute('data-fz-dob-save'), inp = root.querySelector(`[data-fz-dob="${id}"]`);
+    const iso = freezeParseDob(inp && inp.value);
+    if(!iso){ toast(LANG==='zh'?'请输入6位数字 YYMMDD，例如 050227':'Type 6 digits YYMMDD, e.g. 050227'); if(inp) inp.focus(); return; }
+    const c = getCustomer(id); if(!c) return;
+    const snap = undoSnapshot([id]); c.dob = iso; saveDB(DB);
+    offerUndo((LANG==='zh'?'已保存生日 — ':'Birthday saved — ')+(c.name||''), snap);
+    if(after) after();
+  });
+  root.querySelectorAll('[data-fz-dob]').forEach(inp=> inp.onkeydown = e=>{ if(e.key==='Enter'){ const b = root.querySelector(`[data-fz-dob-save="${inp.getAttribute('data-fz-dob')}"]`); if(b) b.click(); } });
+}
+/* small "No birthday — [050227] Save" box used where the copy text needs one */
+function freezeDobFixHtml(c){
+  if(!c || isIsoDate(c.dob)) return '';
+  const zh = LANG==='zh';
+  return `<span class="fz-nodob"><span>${zh?'缺少生日':'No birthday'}</span><input data-fz-dob="${c.id}" placeholder="050227" inputmode="numeric" maxlength="14"><button class="btn btn-sm btn-ghost" data-fz-dob-save="${c.id}">${zh?'保存':'Save'}</button></span>`;
+}
+/* Profile "Current plan" card: shows the freeze that is on now or coming up */
+function profileFreezeBannerHtml(s, c){
+  if(!s || s.type!=='postpaid') return '';
+  const f = activeOrNextFreeze(s); if(!f) return '';
+  const zh = LANG==='zh', today = todayISO(), now = f.startDate <= today;
+  const n = now ? daysBetween(today, freezeLastDay(f)) + 1 : daysBetween(today, f.startDate);
+  const when = now ? (zh ? `还剩 ${n} 天 · ${fmtDateHuman(f.endDate)} 恢复使用` : `${n} day${n>1?'s':''} left · works again ${fmtDateHuman(f.endDate)}`)
+                   : (zh ? `${n} 天后开始` : `starts in ${n} day${n>1?'s':''}`);
+  const text = freezeCopyText(c, f), key = `${s.id}|${freezeKey(f)}`;
+  return `<div class="pf-freeze ${now?'now':'soon'}">
+    <div class="pf-freeze-h">${uiIcon('freeze')}<b>${now ? (zh?'SIM 暂停中':'SIM frozen') : (zh?'已安排暂停':'Freeze scheduled')}</b>
+      <span>${fmtDateHuman(f.startDate)} → ${fmtDateHuman(f.endDate)} · ${freezeLenText(freezeDays(f))} · ${when}</span></div>
+    <div class="fz-row-bar">
+      <div class="fz-copy fz-copy-sm"><code>${escapeHtml(text)}</code></div>
+      <button class="btn btn-sm btn-ghost" data-fz-copy="${escapeHtml(text)}">${zh?'复制':'Copy'}</button>
+      <button class="btn btn-sm btn-ghost" data-fz-edit="${key}">${zh?'修改':'Edit'}</button>
+      <button class="btn btn-sm btn-ghost" data-fz-end="${key}">${now ? (zh?'解除暂停':'Unfreeze now') : (zh?'取消暂停':'Cancel freeze')}</button>
+      ${freezeDobFixHtml(c)}
+    </div>
+  </div>`;
 }
 /* "Frozen — copy this" pop-up shown right after a freeze is saved (from the profile). */
 function showFreezeDone(customerId, freeze){
@@ -1659,7 +1842,7 @@ function showFreezeDone(customerId, freeze){
     <div class="modal-head"><div class="modal-title">${uiIcon('freeze')} ${zh?'已暂停':'SIM frozen'} — ${escapeHtml(c.name||'')}</div><button class="modal-close" data-fzdone-close>✕</button></div>
     <div class="modal-body">
       <div class="fz-copy"><code id="fzDoneText">${escapeHtml(text)}</code><button class="btn btn-primary btn-sm" id="fzDoneCopy">${zh?'复制':'Copy'}</button></div>
-      <div class="section-desc" style="margin-top:10px;">${freezeLenText(daysBetween(freeze.startDate, freeze.endDate)+1)} · ${zh?'合约到期日':'Contract end'}: <b>${fmtDateHuman(svc && svc.expiryDate)}</b></div>
+      <div class="section-desc" style="margin-top:10px;">${freezeLenText(freezeDays(freeze))} · ${zh?'合约到期日':'Contract end'}: <b>${fmtDateHuman(svc && svc.expiryDate)}</b></div>
     </div>
     <div class="modal-foot"><button class="btn btn-ghost" data-fzdone-close>${zh?'关闭':'Close'}</button></div>
   </div>`;
@@ -1668,7 +1851,7 @@ function showFreezeDone(customerId, freeze){
   copyTextToClipboard(text, zh ? '已暂停，文字已复制' : 'Frozen — text copied');
 }
 
-/* ---- profile → "Freeze SIM" modal ---- */
+/* ---- profile → "Freeze SIM" pop-up ---- */
 let freezeCustomerId = null;
 let freezeMode = 'range';
 function openFreezeSimModal(customerId){
@@ -1685,6 +1868,10 @@ function openFreezeSimModal(customerId){
   document.getElementById('fz_days').value = '';
   document.getElementById('fz_rangeStart').value = todayISO();
   document.getElementById('fz_rangeEnd').value = '';
+  ensureFreezeDobField();
+  const needDob = !isIsoDate((getCustomer(customerId)||{}).dob);
+  document.getElementById('fz_dobWrap').style.display = needDob ? '' : 'none';
+  document.getElementById('fz_dob').value = '';
   document.getElementById('freezeModeDays').classList.toggle('active', freezeMode==='days');
   document.getElementById('freezeModeRange').classList.toggle('active', freezeMode==='range');
   document.getElementById('freezeDaysPane').style.display = freezeMode==='days' ? '' : 'none';
@@ -1692,22 +1879,38 @@ function openFreezeSimModal(customerId){
   updateFreezePreview();
   document.getElementById('freezeSimModalOverlay').classList.add('show');
 }
+/* Birthday box in the profile's Freeze SIM pop-up — built here (no index.html change needed),
+   shown only when the customer has no birthday saved. */
+function ensureFreezeDobField(){
+  if(document.getElementById('fz_dobWrap')) return;
+  const prev = document.getElementById('freezePreview'); if(!prev) return;
+  const zh = LANG==='zh', w = document.createElement('div');
+  w.id = 'fz_dobWrap'; w.className = 'form-field'; w.style.marginTop = '12px';
+  w.innerHTML = `<label>${zh?'生日（资料里还没有）':'Birthday (not in the profile yet)'}</label>
+    <input id="fz_dob" placeholder="${zh?'例如 050227 或 2005-02-27':'e.g. 050227 or 2005-02-27'}" inputmode="numeric" autocomplete="off" maxlength="14">
+    <div id="fz_dobHint" style="font-size:12.5px;margin-top:4px;"></div>`;
+  prev.parentElement.insertBefore(w, prev);
+  ['input','change'].forEach(ev=> w.querySelector('#fz_dob').addEventListener(ev, updateFreezePreview));
+  // the To date is the day the SIM works again
+  const toLbl = document.querySelector('label[data-i18n="freeze.endDate"]');
+  if(toLbl){ toLbl.removeAttribute('data-i18n'); toLbl.textContent = zh ? '到（恢复使用日）' : 'To (SIM works again)'; }
+}
 function getFreezeModalDates(){
   if(freezeMode==='days'){
     const start = document.getElementById('fz_startDate').value;
     const days = Math.floor(Number(document.getElementById('fz_days').value)||0);
     if(!isIsoDate(start) || days<1) return null;
-    return {startDate: start, endDate: addDaysISO(start, days-1)};
+    return {startDate: start, endDate: addDaysISO(start, days)};
   }
   const start = document.getElementById('fz_rangeStart').value;
   const end = document.getElementById('fz_rangeEnd').value;
   if(!isIsoDate(start) || !isIsoDate(end)) return null;
   return {startDate: start, endDate: end};
 }
-function freezePreviewHtml(svc, start, end){
+function freezePreviewHtml(svc, start, end, except){
   const zh = LANG==='zh';
   if(!isIsoDate(start) || !isIsoDate(end)) return {ok:false, html:''};
-  const chk = checkFreeze(svc, start, end);
+  const chk = checkFreeze(svc, start, end, except);
   const len = chk.days ? `<b>${fmtDateHuman(start)} → ${fmtDateHuman(end)}</b> · ${freezeLenText(chk.days)}` : '';
   if(!chk.ok) return {ok:false, html:`${len ? len+'<br>' : ''}<span style="color:var(--red);">✕ ${escapeHtml(chk.error)}</span>`};
   return {ok:true, html:`${len}<br><span style="color:var(--green,#16A34A);">✓ ${zh?'合约到期日':'Contract end'}: ${fmtDateHuman(svc.expiryDate)} → <b>${fmtDateHuman(chk.newExpiry)}</b></span>`};
@@ -1719,7 +1922,13 @@ function updateFreezePreview(){
   const p = range ? freezePreviewHtml(svc, range.startDate, range.endDate) : {ok:false, html:''};
   box.style.color = 'var(--text)';
   box.innerHTML = p.html;
-  document.getElementById('freezeModalSave').disabled = !p.ok;
+  let dobOk = true;
+  const wrap = document.getElementById('fz_dobWrap');
+  if(wrap && wrap.style.display!=='none'){
+    const h = freezeDobHint(document.getElementById('fz_dob').value);
+    document.getElementById('fz_dobHint').innerHTML = h.html; dobOk = !!h.iso;
+  }
+  document.getElementById('freezeModalSave').disabled = !(p.ok && dobOk);
 }
 document.querySelectorAll('[data-freeze-mode]').forEach(btn=>{
   btn.addEventListener('click', ()=>{
@@ -1739,27 +1948,27 @@ document.getElementById('freezeModalCancel').addEventListener('click', closeAllM
 document.getElementById('freezeModalSave').addEventListener('click', ()=>{
   const range = getFreezeModalDates();
   if(!range){ toast(LANG==='zh'?'请填写有效的日期/天数':'Please enter valid dates/days'); return; }
-  const res = applyFreeze(freezeCustomerId, range.startDate, range.endDate);
+  const wrap = document.getElementById('fz_dobWrap');
+  const dob = wrap && wrap.style.display!=='none' ? freezeParseDob(document.getElementById('fz_dob').value) : '';
+  if(wrap && wrap.style.display!=='none' && !dob){ toast(LANG==='zh'?'请填写生日':'Please enter the birthday'); return; }
+  const res = applyFreeze(freezeCustomerId, range.startDate, range.endDate, {dob});
   if(!res.ok){ toast(res.error); return; }
   closeAllModals();
   openCustomerDetail(freezeCustomerId);
   renderNav();
   showFreezeDone(freezeCustomerId, res.freeze);
 });
+/* profile / Sheet View "Unfreeze" button — asks for the customer's name first */
 function unfreezeSim(customerId, refreshProfile){
   const svc = activeSubscriptionFor(customerId);
   const freeze = svc && currentFreezeFor(svc);
   if(!freeze) return;
-  const snap = undoSnapshot([customerId]);
-  if(!endFreezeEarly(svc, freeze)) return;
-  saveDB(DB);
-  toast(t('toast.unfreezeSaved'));
-  offerUndo((LANG==='zh' ? '已解除暂停 — ' : 'Unfrozen — ') + ((getCustomer(customerId)||{}).name||''), snap);
-  // Only reopens the profile modal when called FROM the profile (its default) — calling
-  // this from Sheet View with refreshProfile=false avoids popping the profile open over
-  // whatever the person was actually looking at, since they never asked to see it.
-  if(refreshProfile!==false) openCustomerDetail(customerId);
-  renderNav();
+  cancelOrUnfreeze(svc, freeze, ()=>{
+    // Only reopens the profile when called FROM the profile (its default) — from Sheet View
+    // (refreshProfile=false) it just redraws the sheet.
+    if(refreshProfile!==false) openCustomerDetail(customerId);
+    else if(currentPage==='sheet') renderSheetPage();
+  });
 }
 /* Tracks a customer's request to switch their registered ID from Passport to a Korean
    Resident Card (ARC) — needed for many everyday Korean apps (banking, delivery, etc.)
