@@ -746,3 +746,91 @@ document.getElementById('idChangePrintPickerPrint').addEventListener('click', ()
   if(pair) doPrintIdChangePair(idChangePrintCustomerId, pair);
 });
 
+
+/* ---------------- Freeze SIM forms (일시정지 신청서) ----------------
+   Built-in carrier forms for a SIM freeze — the scans live in forms/ and the CRM writes the
+   customer's details on top: phone, name, birthday (YYMMDD), ARC/ID number, a tick at
+   "고객요청" (customer request), the freeze dates after "일시정지:", today's date and the
+   applicant's name. Picked by the plan's partner company (KTM → KT M mobile, KTSKY → KT
+   skylife); the pop-up lets staff switch form. Print → or "Save as PDF" in the print window.
+   Positions: x/y = left edge / vertical middle of the text, in % of the A4 page. */
+const FREEZE_FORMS = {
+  KTM: {name:'KT M mobile 서비스변경 신청서', img:'forms/freeze-ktm.jpg?v=1', fields:[
+    // [what, x %, y %, widest it may get in % of the page width]
+    ['name',  27.7, 41.06, 23], ['dob',    71.3, 41.06, 12], ['idNumber', 27.7, 43.94, 23], ['contact', 71.3, 43.94, 22],
+    ['phone', 27.7, 46.81, 23], ['tick',   34.3, 79.45, 2], ['dates',    32.2, 85.38, 55],
+    ['year',  15.6, 92.55, 5], ['month',  27.4, 92.55, 3], ['day',      35.9, 92.55, 3], ['applicant', 73.0, 93.5, 15.5],
+  ]},
+  KTSKY: {name:'KT skylife 모바일 일시정지 변경 신청서', img:'forms/freeze-ktsky.jpg?v=1', fields:[
+    ['phone', 28.8, 17.81, 60], ['name', 28.8, 20.30, 17.5], ['dob', 64.6, 20.30, 26], ['contact', 28.8, 22.71, 17.5],
+    ['tick',  38.0, 66.64, 2], ['dates', 35.4, 74.0, 55],
+    ['year',  16.5, 83.98, 5], ['month', 24.9, 83.98, 3], ['day', 31.4, 83.98, 3], ['applicant', 57.2, 83.98, 26],
+  ]},
+};
+function freezeFormKeyFor(svc){
+  const p = String((svc && svc.partnerCompany) || '').toUpperCase();
+  if(p==='KTSKY' || p.includes('SKY')) return 'KTSKY';
+  if(p==='KTM') return 'KTM';
+  return null; // other partners: no built-in form — staff pick one in the pop-up
+}
+function freezeFormValues(c, f){
+  const d = new Date(), pad = n=> String(n).padStart(2,'0');
+  const fmtPhone = p=>{ const x = String(p||'').replace(/\D/g,''); return x.length===11 ? `${x.slice(0,3)}-${x.slice(3,7)}-${x.slice(7)}` : (x.length===10 ? `${x.slice(0,3)}-${x.slice(3,6)}-${x.slice(6)}` : String(p||'')); };
+  const dob = isIsoDate(c.dob) ? c.dob.slice(2,4)+c.dob.slice(5,7)+c.dob.slice(8,10) : '';
+  const dot = s=> String(s||'').slice(0,10).replace(/-/g,'.');
+  return {
+    name: String(c.name||'').toUpperCase(), dob, idNumber: c.idNumber||'',
+    phone: fmtPhone(c.phone), contact: fmtPhone(c.phone), tick: 'V',
+    dates: `${dot(f.startDate)} ~ ${dot(f.endDate)}`,
+    year: String(d.getFullYear()), month: pad(d.getMonth()+1), day: pad(d.getDate()),
+    applicant: String(c.name||'').toUpperCase(),
+  };
+}
+function freezeFormPageHtml(formKey, c, f){
+  const form = FREEZE_FORMS[formKey]; if(!form) return '';
+  const v = freezeFormValues(c, f);
+  const fields = form.fields.map(([k, x, y, w])=>{
+    const val = v[k]; if(!val) return '';
+    let fs = k==='tick' ? 15 : (k==='dates' ? 14 : 13);
+    // long names shrink to fit their box (bold capitals ≈ 0.66 × font size wide each; page = 794px)
+    const room = (w||100) / 100 * 794;
+    if(String(val).length * fs * 0.66 > room) fs = Math.max(8, Math.floor(room / (String(val).length * 0.66) * 10) / 10);
+    return `<div class="print-field fz-form-field${k==='tick'?' tick':''}" style="left:${x}%;top:${y}%;font-size:${fs}px;">${escapeHtml(val)}</div>`;
+  }).join('');
+  return `<div class="print-page showbg" style="background-image:url('${form.img}');">${fields}</div>`;
+}
+/* Pop-up: pick the form, see it filled in, Print (or Save as PDF from the print window). */
+function openFreezeFormModal(svcId, key){
+  const zh = LANG==='zh';
+  const svc = DB.services.find(s=> s.id===svcId), f = findFreeze(svc, key);
+  if(!svc || !f) return;
+  const c = getCustomer(svc.customerId) || {};
+  let formKey = freezeFormKeyFor(svc) || 'KTM';
+  let ov = document.getElementById('freezeFormOverlay');
+  if(!ov){ ov = document.createElement('div'); ov.className = 'overlay'; ov.id = 'freezeFormOverlay'; document.body.appendChild(ov); }
+  const auto = freezeFormKeyFor(svc);
+  ov.innerHTML = `<div class="modal wide" style="max-width:760px;">
+    <div class="modal-head"><div class="modal-title"><span class="ff-ic">${remSvg('print')}</span> ${zh?'暂停申请表':'Freeze form'} — ${escapeHtml(c.name||'')}</div><button class="modal-close" data-ff-close>✕</button></div>
+    <div class="modal-body">
+      <div class="ff-bar">
+        <div class="chip-tabs" id="ffPick">${Object.entries(FREEZE_FORMS).map(([k, fm])=> `<button type="button" class="chip-tab${k===formKey?' active':''}" data-ff="${k}">${k==='KTM'?'KT M mobile':'KT skylife'}</button>`).join('')}</div>
+        <span class="muted" style="font-size:12px;">${auto ? (zh?`按合作公司 ${escapeHtml(svc.partnerCompany)} 自动选择`:`Picked for partner ${escapeHtml(svc.partnerCompany)}`) : (zh?'合作公司没有对应的表格，请选择':'No form for this partner company — choose one')}</span>
+      </div>
+      <div class="ff-preview"><div class="ff-scale" id="ffPage"></div></div>
+    </div>
+    <div class="modal-foot"><span class="muted" style="font-size:12px;margin-right:auto;">${zh?'要保存成 PDF：打印窗口里选「另存为 PDF」':'To save it: choose "Save as PDF" in the print window'}</span>
+      <button class="btn btn-ghost" data-ff-close>${zh?'返回':'Back'}</button><button class="btn btn-primary" id="ffPrint"><span class="ff-ic">${remSvg('print')}</span> ${zh?'打印 / 保存':'Print / Save'}</button></div>
+  </div>`;
+  const draw = ()=>{ ov.querySelector('#ffPage').innerHTML = freezeFormPageHtml(formKey, c, f); };
+  ov.querySelectorAll('[data-ff]').forEach(b=> b.addEventListener('click', ()=>{
+    formKey = b.getAttribute('data-ff'); ov.querySelectorAll('[data-ff]').forEach(x=> x.classList.toggle('active', x===b)); draw(); }));
+  const close = ()=> ov.classList.remove('show');
+  ov.querySelectorAll('[data-ff-close]').forEach(b=> b.addEventListener('click', close));
+  ov.onclick = e=>{ if(e.target===ov) close(); };
+  ov.querySelector('#ffPrint').addEventListener('click', ()=>{
+    document.getElementById('printOverlay').innerHTML = freezeFormPageHtml(formKey, c, f);
+    setTimeout(()=> window.print(), 120);
+  });
+  draw();
+  ov.classList.add('show');
+}

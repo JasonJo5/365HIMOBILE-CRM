@@ -368,7 +368,10 @@ function fzPickHtml(){
       <div class="fz-done-h">✓ ${zh?'已暂停':'SIM frozen'} — ${escapeHtml(c.name||'')}</div>
       <div class="fz-copy"><code>${escapeHtml(text)}</code><button class="btn btn-primary btn-sm" data-fz-copy="${escapeHtml(text)}">${zh?'复制':'Copy'}</button></div>
       <div class="muted" style="margin-top:8px;font-size:13px;">${freezeLenText(freezeDays(f))} · ${zh?'合约到期日':'Contract end'}: <b>${fmtDateHuman(s && s.expiryDate)}</b></div>
-      <button class="btn btn-ghost btn-sm" id="fzAnother" style="margin-top:12px;">${zh?'再暂停一位客户':'Freeze another customer'}</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+        <button class="btn btn-primary btn-sm" data-fz-print="${s ? s.id : ''}|${freezeKey(f)}"><span class="ff-ic">${remSvg('print')}</span> ${zh?'打印暂停申请表':'Print freeze form'}</button>
+        <button class="btn btn-ghost btn-sm" id="fzAnother">${zh?'再暂停一位客户':'Freeze another customer'}</button>
+      </div>
     </div>`;
   }
   const c = fzTab.custId && getCustomer(fzTab.custId);
@@ -438,6 +441,7 @@ function fzListHtml(){
           <div class="fz-row-bar">
             <div class="fz-copy fz-copy-sm"><code>${escapeHtml(text)}</code></div>
             <button class="btn btn-sm btn-ghost" data-fz-copy="${escapeHtml(text)}">${zh?'复制':'Copy'}</button>
+            <button class="btn btn-sm btn-ghost" data-fz-print="${key}"><span class="ff-ic">${remSvg('print')}</span> ${zh?'打印表格':'Print form'}</button>
             ${act}
             ${freezeDobFixHtml(c)}
           </div>

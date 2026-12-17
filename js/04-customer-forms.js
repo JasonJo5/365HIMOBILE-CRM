@@ -1785,6 +1785,8 @@ function wireFreezeButtons(root, after){
   root.querySelectorAll('[data-fz-copy]').forEach(b=> b.onclick = e=>{ e.stopPropagation(); copyTextToClipboard(b.getAttribute('data-fz-copy')); });
   root.querySelectorAll('[data-fz-edit]').forEach(b=> b.onclick = e=>{
     e.stopPropagation(); const [sid, key] = b.getAttribute('data-fz-edit').split('|'); openFreezeEditModal(sid, key, after); });
+  root.querySelectorAll('[data-fz-print]').forEach(b=> b.onclick = e=>{
+    e.stopPropagation(); const [sid, key] = b.getAttribute('data-fz-print').split('|'); openFreezeFormModal(sid, key); });
   root.querySelectorAll('[data-fz-end]').forEach(b=> b.onclick = e=>{
     e.stopPropagation(); const [sid, key] = b.getAttribute('data-fz-end').split('|');
     const s = DB.services.find(x=> x.id===sid); cancelOrUnfreeze(s, findFreeze(s, key), after); });
@@ -1821,6 +1823,7 @@ function profileFreezeBannerHtml(s, c){
     <div class="fz-row-bar">
       <div class="fz-copy fz-copy-sm"><code>${escapeHtml(text)}</code></div>
       <button class="btn btn-sm btn-ghost" data-fz-copy="${escapeHtml(text)}">${zh?'复制':'Copy'}</button>
+      <button class="btn btn-sm btn-ghost" data-fz-print="${key}"><span class="ff-ic">${remSvg('print')}</span> ${zh?'打印表格':'Print form'}</button>
       <button class="btn btn-sm btn-ghost" data-fz-edit="${key}">${zh?'修改':'Edit'}</button>
       <button class="btn btn-sm btn-ghost" data-fz-end="${key}">${now ? (zh?'解除暂停':'Unfreeze now') : (zh?'取消暂停':'Cancel freeze')}</button>
       ${freezeDobFixHtml(c)}
@@ -1842,11 +1845,13 @@ function showFreezeDone(customerId, freeze){
     <div class="modal-head"><div class="modal-title">${uiIcon('freeze')} ${zh?'已暂停':'SIM frozen'} — ${escapeHtml(c.name||'')}</div><button class="modal-close" data-fzdone-close>✕</button></div>
     <div class="modal-body">
       <div class="fz-copy"><code id="fzDoneText">${escapeHtml(text)}</code><button class="btn btn-primary btn-sm" id="fzDoneCopy">${zh?'复制':'Copy'}</button></div>
+      <button class="btn btn-ghost btn-sm" id="fzDonePrint" style="margin-top:10px;"><span class="ff-ic">${remSvg('print')}</span> ${zh?'打印暂停申请表':'Print freeze form'}</button>
       <div class="section-desc" style="margin-top:10px;">${freezeLenText(freezeDays(freeze))} · ${zh?'合约到期日':'Contract end'}: <b>${fmtDateHuman(svc && svc.expiryDate)}</b></div>
     </div>
     <div class="modal-foot"><button class="btn btn-ghost" data-fzdone-close>${zh?'关闭':'Close'}</button></div>
   </div>`;
   ov.querySelector('#fzDoneCopy').addEventListener('click', ()=> copyTextToClipboard(text));
+  ov.querySelector('#fzDonePrint').addEventListener('click', ()=>{ ov.classList.remove('show'); openFreezeFormModal(svc.id, freezeKey(freeze)); });
   ov.classList.add('show');
   copyTextToClipboard(text, zh ? '已暂停，文字已复制' : 'Frozen — text copied');
 }

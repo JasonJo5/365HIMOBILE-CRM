@@ -1957,3 +1957,13 @@ html[data-theme="dark"] .pf-freeze.soon{background:rgba(124,58,237,.12);border-c
 .pf-freeze.soon .pf-freeze-h b,.pf-freeze.soon .pf-freeze-h .ui-ic{color:#7C3AED}
 .pf-freeze-h span{color:var(--text-soft)}
 .pf-freeze .fz-row-bar{margin-top:6px}
+/* Freeze SIM form pop-up */
+.ff-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.ff-bar .chip-tabs{margin:0}
+.ff-preview{background:var(--bg);border-radius:12px;padding:12px;height:62vh;overflow:auto;display:flex;justify-content:center}
+.ff-scale{transform:scale(.8);transform-origin:top center;height:calc(297mm * .8)}
+.fz-form-field{transform:translateY(-50%);font-weight:600;letter-spacing:.02em}
+.fz-form-field.tick{font-weight:800}
+.ff-ic{display:inline-flex;vertical-align:-2px}
+.ff-ic svg{width:15px;height:15px}
+.modal-title .ff-ic svg{width:18px;height:18px}

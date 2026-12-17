@@ -1009,6 +1009,24 @@ def run(b):
         const d2 = document.createElement('div'); d2.innerHTML = profileActivePlanHtml(p, getCustomer('fzp'));
         return {post:[...d.querySelectorAll('.pf-tile span')].map(x=>x.textContent), pre:[...d2.querySelectorAll('.pf-tile span')].map(x=>x.textContent)}; }""")
     check("profile: postpaid tile shows the plan name (not the company); prepaid still shows the company", tiles["post"][:2] == ["5G EASY L", "SKT알뜰폰"] and "청춘" not in tiles["post"] and tiles["pre"][0] == "freeT", tiles)
+    # freeze forms (KT M mobile / KT skylife): picked by partner company, filled in, printable
+    pg.evaluate("""()=>{ const s = activeSubscriptionFor('fzc'); s.partnerCompany = 'KTSKY'; s.freezes = []; s.expiryDate = addDaysISO(todayISO(),335); s.durationDays = 365;
+        applyFreeze('fzc', addDaysISO(todayISO(),3), addDaysISO(todayISO(),20)); hideUndo(); fzReset(); goTo('freeze'); }""")
+    pg.wait_for_timeout(200)
+    pg.click(".fz-row:has-text('FREEZE TEST') [data-fz-print]"); pg.wait_for_timeout(300)
+    ff = pg.evaluate("""()=>{ const pgEl = document.querySelector('#ffPage .print-page'); return {
+        bg: pgEl ? pgEl.style.backgroundImage : '', text: pgEl ? pgEl.textContent : '',
+        active: (document.querySelector('#ffPick .chip-tab.active')||{}).textContent||'',
+        keys: [freezeFormKeyFor({partnerCompany:'KTM'}), freezeFormKeyFor({partnerCompany:'KTSKY'}), freezeFormKeyFor({partnerCompany:'SK7'})] }; }""")
+    pg.click("#ffPick [data-ff='KTM']"); pg.wait_for_timeout(100)
+    ff2 = pg.evaluate("(document.querySelector('#ffPage .print-page')||{style:{}}).style.backgroundImage")
+    pg.click("#ffPrint"); pg.wait_for_timeout(300)
+    printed = pg.evaluate("(document.querySelector('#printOverlay .print-page')||{textContent:''}).textContent")
+    imgs = pg.evaluate("""async ()=> Promise.all(['forms/freeze-ktm.jpg','forms/freeze-ktsky.jpg'].map(u=> fetch(u).then(r=>r.status)))""")
+    check("freeze form: KTSKY partner opens the KT skylife form, filled with name, birthday and dates", "freeze-ktsky.jpg" in ff["bg"] and "FREEZE TEST" in ff["text"] and "050227" in ff["text"] and " ~ " in ff["text"] and ff["active"] == "KT skylife", ff)
+    check("freeze form: KTM -> M mobile, KTSKY -> skylife, other partners -> choose", ff["keys"] == ["KTM", "KTSKY", None] and "freeze-ktm.jpg" in ff2, [ff["keys"], ff2])
+    check("freeze form: Print puts the filled form on the page to print; both form images are in the CRM", "FREEZE TEST" in printed and imgs == [200, 200], [printed[:60], imgs])
+    pg.evaluate("closeAllModals(); document.getElementById('freezeFormOverlay').classList.remove('show')")
     check("no script errors in Freeze SIM", not errs, errs[:3])
     ctx.close()
 
