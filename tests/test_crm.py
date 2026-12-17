@@ -1009,7 +1009,7 @@ def run(b):
         const d2 = document.createElement('div'); d2.innerHTML = profileActivePlanHtml(p, getCustomer('fzp'));
         return {post:[...d.querySelectorAll('.pf-tile span')].map(x=>x.textContent), pre:[...d2.querySelectorAll('.pf-tile span')].map(x=>x.textContent)}; }""")
     check("profile: postpaid tile shows the plan name (not the company); prepaid still shows the company", tiles["post"][:2] == ["5G EASY L", "SKT알뜰폰"] and "청춘" not in tiles["post"] and tiles["pre"][0] == "freeT", tiles)
-    # freeze forms (KT M mobile / KT skylife): picked by partner company, filled in, printable
+    # freeze forms are editable print templates (KT M mobile / KT skylife), picked by partner company
     pg.evaluate("""()=>{ const s = activeSubscriptionFor('fzc'); s.partnerCompany = 'KTSKY'; s.freezes = []; s.expiryDate = addDaysISO(todayISO(),335); s.durationDays = 365;
         applyFreeze('fzc', addDaysISO(todayISO(),3), addDaysISO(todayISO(),20)); hideUndo(); fzReset(); goTo('freeze'); }""")
     pg.wait_for_timeout(200)
@@ -1017,16 +1017,32 @@ def run(b):
     ff = pg.evaluate("""()=>{ const pgEl = document.querySelector('#ffPage .print-page'); return {
         bg: pgEl ? pgEl.style.backgroundImage : '', text: pgEl ? pgEl.textContent : '',
         active: (document.querySelector('#ffPick .chip-tab.active')||{}).textContent||'',
-        keys: [freezeFormKeyFor({partnerCompany:'KTM'}), freezeFormKeyFor({partnerCompany:'KTSKY'}), freezeFormKeyFor({partnerCompany:'SK7'})] }; }""")
-    pg.click("#ffPick [data-ff='KTM']"); pg.wait_for_timeout(100)
+        tpls: getFreezeTemplates().map(t=>t.id), general: getGeneralTemplates().some(t=>t.purpose==='freeze'),
+        pick: [freezeTemplateFor({partnerCompany:'KTM'})?.id, freezeTemplateFor({partnerCompany:'KTSKY'})?.id, freezeTemplateFor({partnerCompany:'SK7'})] }; }""")
+    pg.click("#ffPick [data-ff='tpl_freeze_ktm']"); pg.wait_for_timeout(100)
     ff2 = pg.evaluate("(document.querySelector('#ffPage .print-page')||{style:{}}).style.backgroundImage")
     pg.click("#ffPrint"); pg.wait_for_timeout(300)
     printed = pg.evaluate("(document.querySelector('#printOverlay .print-page')||{textContent:''}).textContent")
     imgs = pg.evaluate("""async ()=> Promise.all(['forms/freeze-ktm.jpg','forms/freeze-ktsky.jpg'].map(u=> fetch(u).then(r=>r.status)))""")
-    check("freeze form: KTSKY partner opens the KT skylife form, filled with name, birthday and dates", "freeze-ktsky.jpg" in ff["bg"] and "FREEZE TEST" in ff["text"] and "050227" in ff["text"] and " ~ " in ff["text"] and ff["active"] == "KT skylife", ff)
-    check("freeze form: KTM -> M mobile, KTSKY -> skylife, other partners -> choose", ff["keys"] == ["KTM", "KTSKY", None] and "freeze-ktm.jpg" in ff2, [ff["keys"], ff2])
-    check("freeze form: Print puts the filled form on the page to print; both form images are in the CRM", "FREEZE TEST" in printed and imgs == [200, 200], [printed[:60], imgs])
-    pg.evaluate("closeAllModals(); document.getElementById('freezeFormOverlay').classList.remove('show')")
+    check("freeze forms are templates in Print Templates (not offered for sign-up printing)", ff["tpls"] == ["tpl_freeze_ktm", "tpl_freeze_ktsky"] and not ff["general"], ff)
+    check("freeze form: KTSKY partner opens the KT skylife form, filled with name, birthday and dates", "freeze-ktsky.jpg" in ff["bg"] and "FREEZE TEST" in ff["text"] and "050227" in ff["text"] and " ~ " in ff["text"] and ff["active"] == "KTSKY", ff)
+    check("freeze form: KTM -> M mobile, KTSKY -> skylife, other partners -> choose", ff["pick"] == ["tpl_freeze_ktm", "tpl_freeze_ktsky", None] and "freeze-ktm.jpg" in ff2, [ff["pick"], ff2])
+    check("freeze form: Print puts the filled form on the page; both form images are in the CRM", "FREEZE TEST" in printed and imgs == [200, 200], [printed[:60], imgs])
+    # 'Edit this template' opens the normal template editor; a change there shows on the next print
+    pg.click("#ffEditTpl"); pg.wait_for_timeout(300)
+    ed = pg.evaluate("({open:document.getElementById('templateEditorOverlay').classList.contains('show'), name:document.getElementById('tpl_name').value, purpose:document.getElementById('tpl_purpose').value})")
+    pg.evaluate("closeAllModals(); const t = getTemplate('tpl_freeze_ktm'); t.fields.push({id:'fld_test', dataKey:'custom.text', x:50, y:50, fontSize:12, customText:'HELLO TEMPLATE'}); saveDB(DB);")
+    pg.click(".fz-row:has-text('FREEZE TEST') [data-fz-print]"); pg.wait_for_timeout(200)
+    pg.click("#ffPick [data-ff='tpl_freeze_ktm']"); pg.wait_for_timeout(100)
+    edited = pg.evaluate("(document.querySelector('#ffPage .print-page')||{textContent:''}).textContent")
+    pg.evaluate("document.getElementById('freezeFormOverlay').classList.remove('show'); const t = getTemplate('tpl_freeze_ktm'); t.fields = t.fields.filter(f=>f.id!=='fld_test');")
+    # a freeze template deleted on purpose stays deleted after a reload
+    pg.evaluate("DB.templates = DB.templates.filter(t=>t.id!=='tpl_freeze_ktsky'); saveDB(DB);")
+    pg.reload(); pg.wait_for_timeout(800)
+    gone = pg.evaluate("({ktsky:!!getTemplate('tpl_freeze_ktsky'), ktm:!!getTemplate('tpl_freeze_ktm')})")
+    check("'Edit this template' opens the template editor for that freeze form", ed["open"] and "KT M mobile" in ed["name"] and ed["purpose"] == "freeze", ed)
+    check("an edit to the freeze template shows on the next freeze print", "HELLO TEMPLATE" in edited, edited[:80])
+    check("a freeze template deleted on purpose doesn't come back after reload", gone == {"ktsky": False, "ktm": True}, gone)
     check("no script errors in Freeze SIM", not errs, errs[:3])
     ctx.close()
 

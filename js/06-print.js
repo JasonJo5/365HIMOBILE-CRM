@@ -13,6 +13,7 @@ const MERGE_FIELDS = [
   ['customer.idNumber', {zh:'证件号码', en:'ID number'}],
   ['customer.idExpiry', {zh:'证件有效期', en:'ID expiry date'}],
   ['customer.phone', {zh:'联系电话', en:'Phone number'}],
+  ['customer.phoneDash', {zh:'联系电话（010-1234-5678）', en:'Phone (010-1234-5678)'}],
   ['customer.kakao', {zh:'KakaoTalk', en:'KakaoTalk ID'}],
   ['customer.wechat', {zh:'微信', en:'WeChat'}],
   ['customer.address', {zh:'地址', en:'Address'}],
@@ -30,6 +31,14 @@ const MERGE_FIELDS = [
   ['service.durationDays', {zh:'合同时长（天）', en:'Duration (days)'}],
   ['store.name', {zh:'门店名称', en:'Store name'}],
   ['today.date', {zh:'今天日期', en:"Today's date"}],
+  ['today.year', {zh:'今天 · 年', en:'Today · year'}],
+  ['today.month', {zh:'今天 · 月', en:'Today · month'}],
+  ['today.day', {zh:'今天 · 日', en:'Today · day'}],
+  ['freeze.dates', {zh:'暂停日期（2026.12.20 ~ 2027.02.18）', en:'Freeze dates (2026.12.20 ~ 2027.02.18)'}],
+  ['freeze.start', {zh:'暂停开始日', en:'Freeze from'}],
+  ['freeze.end', {zh:'暂停结束（恢复使用日）', en:'Freeze to (SIM works again)'}],
+  ['freeze.days', {zh:'暂停天数', en:'Freeze days'}],
+  ['freeze.copyText', {zh:'暂停复制文字', en:'Freeze copy text'}],
   ['custom.text', {zh:'自定义文字', en:'Custom text'}],
 ];
 function mergeFieldLabel(key){ const f = MERGE_FIELDS.find(m=>m[0]===key); return f ? (f[1][LANG]||f[1].zh) : key; }
@@ -46,6 +55,19 @@ function resolveMergeValue(key, customer, service, customText){
   if(key==='store.name') return '365Himobile';
   if(key==='today.date') return todayISO();
   if(key==='customer.dobShort') return toYYMMDD(customer?.dob);
+  if(key==='today.year' || key==='today.month' || key==='today.day'){ const d = todayISO(); return key==='today.year' ? d.slice(0,4) : (key==='today.month' ? d.slice(5,7) : d.slice(8,10)); }
+  if(key==='customer.phoneDash'){ const x = String(customer?.phone||'').replace(/\D/g,''); return x.length===11 ? `${x.slice(0,3)}-${x.slice(3,7)}-${x.slice(7)}` : (x.length===10 ? `${x.slice(0,3)}-${x.slice(3,6)}-${x.slice(6)}` : String(customer?.phone||'')); }
+  if(key.startsWith('freeze.')){
+    // only on a freeze form print (the freeze is passed along on the plan as _freeze)
+    const f = service && service._freeze; if(!f) return '';
+    const dot = s=> String(s||'').slice(0,10).replace(/-/g,'.');
+    if(key==='freeze.dates') return `${dot(f.startDate)} ~ ${dot(f.endDate)}`;
+    if(key==='freeze.start') return dot(f.startDate);
+    if(key==='freeze.end') return dot(f.endDate);
+    if(key==='freeze.days') return String(freezeDays(f));
+    if(key==='freeze.copyText') return freezeCopyText(customer||{}, f);
+    return '';
+  }
   const [scope, field] = key.split('.');
   const obj = scope==='customer' ? customer : (scope==='service' ? service : null);
   if(!obj) return '';
@@ -96,6 +118,7 @@ function ensurePreetiTemplate(db){
   const exists = db.templates.some(tp=>tp.id==='tpl_preeti_3m');
   if(!exists) db.templates.push(buildPreetiTemplate());
   inlinePreetiImage(db);
+  ensureFreezeTemplates(db); // Freeze SIM forms (KT M mobile, KT skylife) — added once
 }
 /* Converts the built-in template's image from the file link to the same embedded data: URL
    format it has always been stored in, so what's saved (and synced to the other computers)
@@ -128,7 +151,7 @@ function inlinePreetiImage(db){
    re-picking "page 2" in the dropdown just left it as a general template). migrateIdChangeTemplatePairs()
    below folds any old-style pair still on file into the new single-record shape. */
 function isIdChangeTemplatePurpose(purpose){ return purpose==='idChange' || purpose==='idChangePage1' || purpose==='idChangePage2'; }
-function getGeneralTemplates(){ return DB.templates.filter(tp=>!isIdChangeTemplatePurpose(tp.purpose)); }
+function getGeneralTemplates(){ return DB.templates.filter(tp=>!isIdChangeTemplatePurpose(tp.purpose) && tp.purpose!=='freeze'); }
 function getIdChangeTemplates(){ return DB.templates.filter(tp=>isIdChangeTemplatePurpose(tp.purpose)); }
 /* One-time, idempotent upgrade of old-style idChangePage1/idChangePage2 template pairs (two
    separate records, matched by carrier) into the new single-record shape (one 'idChange'
@@ -208,6 +231,7 @@ function renderTemplates(){
   const gridStyle = `${spanAll}display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:14px;`;
   const generalCards = getGeneralTemplates().map(cardHtml).join('');
   const idChangeCards = getIdChangeTemplates().map(cardHtml).join('');
+  const freezeCards = getFreezeTemplates().map(cardHtml).join('');
   grid.innerHTML = `
     <div class="section-title" style="${spanAll}margin-bottom:4px;">${t('tpl.section.general')}</div>
     <div class="section-desc" style="${spanAll}margin-bottom:12px;">${t('tpl.section.generalDesc')}</div>
@@ -222,9 +246,17 @@ function renderTemplates(){
       ${idChangeCards}
       <div class="tpl-new-card" id="tplNewCardIdChange"><div style="font-size:28px;">＋</div><div>${t('tpl.upload')}</div></div>
     </div>
+    <div class="form-hr" style="${spanAll}margin:24px 0;"></div>
+    <div class="section-title" style="${spanAll}margin-bottom:4px;">${t('tpl.section.freeze')}</div>
+    <div class="section-desc" style="${spanAll}margin-bottom:12px;">${t('tpl.section.freezeDesc')}</div>
+    <div style="${gridStyle}">
+      ${freezeCards}
+      <div class="tpl-new-card" id="tplNewCardFreeze"><div style="font-size:28px;">＋</div><div>${t('tpl.upload')}</div></div>
+    </div>
   `;
   document.getElementById('tplNewCardGeneral').addEventListener('click', ()=> openTemplateEditor(null));
   document.getElementById('tplNewCardIdChange').addEventListener('click', ()=> openTemplateEditor(null, 'idChange'));
+  document.getElementById('tplNewCardFreeze').addEventListener('click', ()=> openTemplateEditor(null, 'freeze'));
   grid.querySelectorAll('[data-open-tpl]').forEach(el=> el.addEventListener('click', ()=> openTemplateEditor(getTemplate(el.getAttribute('data-open-tpl')))));
   renderTemplateToolbar(grid);
   applyTemplateFilter();
@@ -362,8 +394,8 @@ function ensureTplPurposeOptions(){
   // switch (they carry no data-i18n attribute of their own, since they replace index.html's
   // original static 3-option list, so the normal data-i18n refresh loop never touches them).
   const current = sel.value;
-  sel.innerHTML = `<option value="">${t('tpl.purpose.general')}</option><option value="idChange">${t('tpl.purpose.idChange')}</option>`;
-  sel.value = current==='idChange' ? 'idChange' : '';
+  sel.innerHTML = `<option value="">${t('tpl.purpose.general')}</option><option value="idChange">${t('tpl.purpose.idChange')}</option><option value="freeze">${t('tpl.purpose.freeze')}</option>`;
+  sel.value = (current==='idChange' || current==='freeze') ? current : '';
   if(sel.dataset.simplified==='1') return; // listener already attached — only re-done once
   sel.dataset.simplified = '1';
   sel.addEventListener('change', e=>{
@@ -392,7 +424,7 @@ function openTemplateEditor(tpl, defaultPurpose){
   // "+" from the Information-change section pre-selects it so staff don't have to
   // remember to switch "Use for" away from the general-form default every single time.
   const purpose = tpl?.purpose || defaultPurpose || '';
-  document.getElementById('tpl_purpose').value = isIdChangeTemplatePurpose(purpose) ? 'idChange' : '';
+  document.getElementById('tpl_purpose').value = isIdChangeTemplatePurpose(purpose) ? 'idChange' : (purpose==='freeze' ? 'freeze' : '');
   document.getElementById('tplDeleteBtn').style.display = tpl ? '' : 'none';
 
   if(editorImageDataUrl){
@@ -643,7 +675,11 @@ function buildPrintPageHtml(tpl, customer, service, showBg){
   const fieldsHtml = tpl.fields.map(f=>{
     const val = resolveMergeValue(f.dataKey, customer, service, f.customText);
     // printed application forms are filled in all-caps by store convention
-    return `<div class="print-field" style="left:${f.x}%;top:${f.y}%;font-size:${f.fontSize||12}px;">${escapeHtml(String(val).toUpperCase())}</div>`;
+    let fs = f.fontSize||12, top = Number(f.y);
+    // fields with a max width (maxW, % of the page) shrink long text to fit, staying centred
+    if(f.maxW && val){ const room = f.maxW/100*794, len = String(val).length;
+      if(len*fs*0.62 > room){ const nfs = Math.max(7, Math.floor(room/(len*0.62)*10)/10); top += (fs-nfs)*0.6/1123*100; fs = nfs; } }
+    return `<div class="print-field" style="left:${f.x}%;top:${Math.round(top*100)/100}%;font-size:${fs}px;">${escapeHtml(String(val).toUpperCase())}</div>`;
   }).join('');
   const bgStyle = showBg ? `background-image:url('${tpl.imageDataUrl}');` : '';
   return `<div class="print-page ${showBg?'showbg':''}" style="${bgStyle}">${fieldsHtml}</div>`;
@@ -748,87 +784,88 @@ document.getElementById('idChangePrintPickerPrint').addEventListener('click', ()
 
 
 /* ---------------- Freeze SIM forms (일시정지 신청서) ----------------
-   Built-in carrier forms for a SIM freeze — the scans live in forms/ and the CRM writes the
-   customer's details on top: phone, name, birthday (YYMMDD), ARC/ID number, a tick at
-   "고객요청" (customer request), the freeze dates after "일시정지:", today's date and the
-   applicant's name. Picked by the plan's partner company (KTM → KT M mobile, KTSKY → KT
-   skylife); the pop-up lets staff switch form. Print → or "Save as PDF" in the print window.
-   Positions: x/y = left edge / vertical middle of the text, in % of the A4 page. */
-const FREEZE_FORMS = {
-  KTM: {name:'KT M mobile 서비스변경 신청서', img:'forms/freeze-ktm.jpg?v=1', fields:[
-    // [what, x %, y %, widest it may get in % of the page width]
-    ['name',  27.7, 41.06, 23], ['dob',    71.3, 41.06, 12], ['idNumber', 27.7, 43.94, 23], ['contact', 71.3, 43.94, 22],
-    ['phone', 27.7, 46.81, 23], ['tick',   34.3, 79.45, 2], ['dates',    32.2, 85.38, 55],
-    ['year',  15.6, 92.55, 5], ['month',  27.4, 92.55, 3], ['day',      35.9, 92.55, 3], ['applicant', 73.0, 93.5, 15.5],
-  ]},
-  KTSKY: {name:'KT skylife 모바일 일시정지 변경 신청서', img:'forms/freeze-ktsky.jpg?v=1', fields:[
-    ['phone', 28.8, 17.81, 60], ['name', 28.8, 20.30, 17.5], ['dob', 64.6, 20.30, 26], ['contact', 28.8, 22.71, 17.5],
-    ['tick',  38.0, 66.64, 2], ['dates', 35.4, 74.0, 55],
-    ['year',  16.5, 83.98, 5], ['month', 24.9, 83.98, 3], ['day', 31.4, 83.98, 3], ['applicant', 57.2, 83.98, 26],
-  ]},
-};
-function freezeFormKeyFor(svc){
-  const p = String((svc && svc.partnerCompany) || '').toUpperCase();
-  if(p==='KTSKY' || p.includes('SKY')) return 'KTSKY';
-  if(p==='KTM') return 'KTM';
-  return null; // other partners: no built-in form — staff pick one in the pop-up
+   Freeze forms are normal print templates with purpose 'freeze' — they show in Print Templates
+   (own section) and can be edited there like any other form: drag fields, change size, add
+   fields. Two are added once, ready to use: KT M mobile (carrier KTM) and KT skylife
+   (carrier KTSKY). The freeze pop-up picks the template whose "Carrier" matches the plan's
+   partner company. Freeze-only fields: freeze.dates / start / end / days / copyText, plus
+   today.year / month / day and customer.phoneDash. */
+function isFreezeTemplate(tp){ return !!tp && tp.purpose==='freeze'; }
+function getFreezeTemplates(){ return (DB.templates||[]).filter(isFreezeTemplate); }
+// [what to print, x %, middle-of-text y %, widest it may get (% of page width), font size, fixed text]
+const FREEZE_TPL_SEEDS = [
+  {id:'tpl_freeze_ktm', name:'KT M mobile · 일시정지 (서비스변경 신청서)', carrier:'KTM', img:'forms/freeze-ktm.jpg?v=1', fields:[
+    ['customer.name', 27.7, 41.06, 23, 13], ['customer.dobShort', 71.3, 41.06, 12, 13], ['customer.idNumber', 27.7, 43.94, 23, 13],
+    ['customer.phoneDash', 71.3, 43.94, 22, 13], ['customer.phoneDash', 27.7, 46.81, 23, 13], ['custom.text', 34.3, 79.45, 2, 15, 'V'],
+    ['freeze.dates', 32.2, 85.38, 55, 14], ['today.year', 15.6, 92.55, 5, 13], ['today.month', 27.4, 92.55, 3, 13],
+    ['today.day', 35.9, 92.55, 3, 13], ['customer.name', 73.0, 93.5, 15.5, 13]]},
+  {id:'tpl_freeze_ktsky', name:'KT skylife · 일시정지 변경 신청서', carrier:'KTSKY', img:'forms/freeze-ktsky.jpg?v=1', fields:[
+    ['customer.phoneDash', 28.8, 17.81, 60, 13], ['customer.name', 28.8, 20.30, 17.5, 13], ['customer.dobShort', 64.6, 20.30, 26, 13],
+    ['customer.phoneDash', 28.8, 22.71, 17.5, 13], ['custom.text', 38.0, 66.64, 2, 15, 'V'], ['freeze.dates', 35.4, 74.0, 55, 14],
+    ['today.year', 16.5, 83.98, 5, 13], ['today.month', 24.9, 83.98, 3, 13], ['today.day', 31.4, 83.98, 3, 13], ['customer.name', 57.2, 83.98, 26, 13]]},
+];
+function buildFreezeTemplate(sd){
+  return {id: sd.id, name: sd.name, carrier: sd.carrier, purpose:'freeze', imageDataUrl: sd.img,
+    // template fields are placed by their top edge: middle - about 0.6 × font size (A4 = 1123px tall)
+    fields: sd.fields.map(([k, x, y, w, fs, txt], i)=> ({id:`fld_${sd.id}_${i}`, dataKey:k, x, y: Math.round((y - fs*0.6/1123*100)*100)/100, fontSize:fs, customText: txt||'', maxW:w}))};
 }
-function freezeFormValues(c, f){
-  const d = new Date(), pad = n=> String(n).padStart(2,'0');
-  const fmtPhone = p=>{ const x = String(p||'').replace(/\D/g,''); return x.length===11 ? `${x.slice(0,3)}-${x.slice(3,7)}-${x.slice(7)}` : (x.length===10 ? `${x.slice(0,3)}-${x.slice(3,6)}-${x.slice(6)}` : String(p||'')); };
-  const dob = isIsoDate(c.dob) ? c.dob.slice(2,4)+c.dob.slice(5,7)+c.dob.slice(8,10) : '';
-  const dot = s=> String(s||'').slice(0,10).replace(/-/g,'.');
-  return {
-    name: String(c.name||'').toUpperCase(), dob, idNumber: c.idNumber||'',
-    phone: fmtPhone(c.phone), contact: fmtPhone(c.phone), tick: 'V',
-    dates: `${dot(f.startDate)} ~ ${dot(f.endDate)}`,
-    year: String(d.getFullYear()), month: pad(d.getMonth()+1), day: pad(d.getDate()),
-    applicant: String(c.name||'').toUpperCase(),
-  };
+/* Adds the two freeze templates once. Remembered in reminderState, so a template someone
+   deletes on purpose doesn't come back on the next reload. */
+function ensureFreezeTemplates(db){
+  if(!db.templates) db.templates = [];
+  db.reminderState = db.reminderState || {};
+  FREEZE_TPL_SEEDS.forEach(sd=>{
+    const flag = 'tplseed:'+sd.id;
+    if(db.reminderState[flag]) return;
+    if(!db.templates.some(tp=> tp.id===sd.id)) db.templates.push(buildFreezeTemplate(sd));
+    db.reminderState[flag] = todayISO();
+  });
 }
-function freezeFormPageHtml(formKey, c, f){
-  const form = FREEZE_FORMS[formKey]; if(!form) return '';
-  const v = freezeFormValues(c, f);
-  const fields = form.fields.map(([k, x, y, w])=>{
-    const val = v[k]; if(!val) return '';
-    let fs = k==='tick' ? 15 : (k==='dates' ? 14 : 13);
-    // long names shrink to fit their box (bold capitals ≈ 0.66 × font size wide each; page = 794px)
-    const room = (w||100) / 100 * 794;
-    if(String(val).length * fs * 0.66 > room) fs = Math.max(8, Math.floor(room / (String(val).length * 0.66) * 10) / 10);
-    return `<div class="print-field fz-form-field${k==='tick'?' tick':''}" style="left:${x}%;top:${y}%;font-size:${fs}px;">${escapeHtml(val)}</div>`;
-  }).join('');
-  return `<div class="print-page showbg" style="background-image:url('${form.img}');">${fields}</div>`;
+/* the freeze template for this plan: its Carrier matches the partner company (KTM, KTSKY…) */
+function freezeTemplateFor(svc){
+  const norm = x=> String(x||'').toUpperCase().replace(/[\s·._-]/g,'');
+  const p = norm(svc && svc.partnerCompany); if(!p) return null;
+  const list = getFreezeTemplates();
+  return list.find(tp=> norm(tp.carrier)===p) || list.find(tp=> norm(tp.carrier) && (norm(tp.carrier).includes(p) || p.includes(norm(tp.carrier)))) || null;
 }
 /* Pop-up: pick the form, see it filled in, Print (or Save as PDF from the print window). */
 function openFreezeFormModal(svcId, key){
   const zh = LANG==='zh';
   const svc = DB.services.find(s=> s.id===svcId), f = findFreeze(svc, key);
   if(!svc || !f) return;
+  const list = getFreezeTemplates();
+  if(!list.length){
+    toast(zh?'请先在「打印模板」里添加暂停 SIM 表格':'Add a Freeze SIM form in Print Templates first');
+    goTo('templates'); return;
+  }
   const c = getCustomer(svc.customerId) || {};
-  let formKey = freezeFormKeyFor(svc) || 'KTM';
+  const auto = freezeTemplateFor(svc);
+  let tpl = auto || list[0];
+  const svcF = Object.assign({}, svc, {_freeze: f});
   let ov = document.getElementById('freezeFormOverlay');
   if(!ov){ ov = document.createElement('div'); ov.className = 'overlay'; ov.id = 'freezeFormOverlay'; document.body.appendChild(ov); }
-  const auto = freezeFormKeyFor(svc);
   ov.innerHTML = `<div class="modal wide" style="max-width:760px;">
     <div class="modal-head"><div class="modal-title"><span class="ff-ic">${remSvg('print')}</span> ${zh?'暂停申请表':'Freeze form'} — ${escapeHtml(c.name||'')}</div><button class="modal-close" data-ff-close>✕</button></div>
     <div class="modal-body">
       <div class="ff-bar">
-        <div class="chip-tabs" id="ffPick">${Object.entries(FREEZE_FORMS).map(([k, fm])=> `<button type="button" class="chip-tab${k===formKey?' active':''}" data-ff="${k}">${k==='KTM'?'KT M mobile':'KT skylife'}</button>`).join('')}</div>
-        <span class="muted" style="font-size:12px;">${auto ? (zh?`按合作公司 ${escapeHtml(svc.partnerCompany)} 自动选择`:`Picked for partner ${escapeHtml(svc.partnerCompany)}`) : (zh?'合作公司没有对应的表格，请选择':'No form for this partner company — choose one')}</span>
+        <div class="chip-tabs" id="ffPick">${list.map(tp=> `<button type="button" class="chip-tab${tp===tpl?' active':''}" data-ff="${tp.id}">${escapeHtml(tp.carrier || tp.name)}</button>`).join('')}</div>
+        <span class="muted" style="font-size:12px;">${auto ? (zh?`按合作公司 ${escapeHtml(svc.partnerCompany)} 自动选择`:`Picked for partner ${escapeHtml(svc.partnerCompany)}`) : (zh?'没有对应合作公司的表格，请选择':'No form for this partner company — choose one')}</span>
+        <button type="button" class="btn btn-sm btn-ghost" id="ffEditTpl" style="margin-left:auto;">${zh?'编辑这个模板':'Edit this template'}</button>
       </div>
       <div class="ff-preview"><div class="ff-scale" id="ffPage"></div></div>
     </div>
     <div class="modal-foot"><span class="muted" style="font-size:12px;margin-right:auto;">${zh?'要保存成 PDF：打印窗口里选「另存为 PDF」':'To save it: choose "Save as PDF" in the print window'}</span>
       <button class="btn btn-ghost" data-ff-close>${zh?'返回':'Back'}</button><button class="btn btn-primary" id="ffPrint"><span class="ff-ic">${remSvg('print')}</span> ${zh?'打印 / 保存':'Print / Save'}</button></div>
   </div>`;
-  const draw = ()=>{ ov.querySelector('#ffPage').innerHTML = freezeFormPageHtml(formKey, c, f); };
+  const draw = ()=>{ ov.querySelector('#ffPage').innerHTML = buildPrintPageHtml(tpl, c, svcF, true); };
   ov.querySelectorAll('[data-ff]').forEach(b=> b.addEventListener('click', ()=>{
-    formKey = b.getAttribute('data-ff'); ov.querySelectorAll('[data-ff]').forEach(x=> x.classList.toggle('active', x===b)); draw(); }));
+    tpl = getTemplate(b.getAttribute('data-ff')) || tpl; ov.querySelectorAll('[data-ff]').forEach(x=> x.classList.toggle('active', x===b)); draw(); }));
   const close = ()=> ov.classList.remove('show');
   ov.querySelectorAll('[data-ff-close]').forEach(b=> b.addEventListener('click', close));
   ov.onclick = e=>{ if(e.target===ov) close(); };
+  ov.querySelector('#ffEditTpl').addEventListener('click', ()=>{ close(); openTemplateEditor(tpl); });
   ov.querySelector('#ffPrint').addEventListener('click', ()=>{
-    document.getElementById('printOverlay').innerHTML = freezeFormPageHtml(formKey, c, f);
+    document.getElementById('printOverlay').innerHTML = buildPrintPageHtml(tpl, c, svcF, true);
     setTimeout(()=> window.print(), 120);
   });
   draw();

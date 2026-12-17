@@ -257,6 +257,8 @@ Object.assign(I18N.en, {
   'rem.tab.old':'Old (30+ days late)', 'rem.tab.idChange':'ID change requests', 'rem.tab.infochange':'Passport → ARC',
   'rem.copyNumber':'Copy number', 'rem.profile':'Profile', 'rem.copied':'Number copied',
 });
+Object.assign(I18N.en, {'tpl.purpose.freeze':'Freeze SIM form', 'tpl.section.freeze':'Freeze SIM forms', 'tpl.section.freezeDesc':'Printed from Freeze SIM (Print form). The form whose Carrier matches the plan\'s partner company (KTM, KTSKY…) is picked first. Freeze fields: freeze dates, today\'s year / month / day, phone with dashes.'});
+Object.assign(I18N.zh, {'tpl.purpose.freeze':'暂停 SIM 表格', 'tpl.section.freeze':'暂停 SIM 表格', 'tpl.section.freezeDesc':'在「暂停 SIM」里点「打印表格」时使用。通信社一栏与套餐合作公司（KTM、KTSKY…）相同的表格会自动选中。可用字段：暂停日期、今天的年/月/日、带横线的电话号码。'});
 Object.assign(I18N.en, {'nav.freeze':'Freeze SIM', 'sub.freeze':'Pause a postpaid SIM (max 60 days) — the contract end moves back by the frozen days'});
 Object.assign(I18N.zh, {'nav.freeze':'暂停 SIM', 'sub.freeze':'暂停后付卡 SIM（最多 60 天）— 合约到期日按暂停天数顺延'});
 Object.assign(I18N.zh, {
