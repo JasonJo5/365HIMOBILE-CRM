@@ -787,8 +787,11 @@ function profileActivePlanHtml(s, c){
   const usedDays = usedDaysFor(s);
   const len = planLengthLabel(s);
   const tile = (k,v,cls)=> `<div class="pf-tile${cls?' '+cls:''}"><b>${escapeHtml(__T(k))}</b><span>${escapeHtml(v)}</span></div>`;
-  const tiles = (s.company||s.svcCarrierType||len) ? `<div class="pf-tiles">${
-      (s.company?tile('Company', s.company):'') + (s.svcCarrierType?tile('Carrier type', s.svcCarrierType):'') +
+  // postpaid: the first tile shows the plan name (e.g. 5G EASY L) instead of the company;
+  // prepaid keeps the company (freeT etc.), which is what staff check most there
+  const first = s.type==='postpaid' ? (s.plan ? tile('Plan', s.plan) : '') : (s.company ? tile('Company', s.company) : '');
+  const tiles = (first||s.svcCarrierType||len) ? `<div class="pf-tiles">${
+      first + (s.svcCarrierType?tile('Carrier type', s.svcCarrierType):'') +
       (len?tile('Plan length', len[1], /^(m[123]|rc|ext)$/.test(len[0])?len[0]:''):'')}</div>` : '';
   // Recharge customers: which plan they had before
   let prev = '';

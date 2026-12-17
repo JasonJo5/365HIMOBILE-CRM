@@ -257,8 +257,8 @@ Object.assign(I18N.en, {
   'rem.tab.old':'Old (30+ days late)', 'rem.tab.idChange':'ID change requests', 'rem.tab.infochange':'Passport → ARC',
   'rem.copyNumber':'Copy number', 'rem.profile':'Profile', 'rem.copied':'Number copied',
 });
-Object.assign(I18N.en, {'rem.tab.freeze':'Freeze SIM'});
-Object.assign(I18N.zh, {'rem.tab.freeze':'暂停 SIM'});
+Object.assign(I18N.en, {'nav.freeze':'Freeze SIM', 'sub.freeze':'Pause a postpaid SIM (max 60 days) — the contract end moves back by the frozen days'});
+Object.assign(I18N.zh, {'nav.freeze':'暂停 SIM', 'sub.freeze':'暂停后付卡 SIM（最多 60 天）— 合约到期日按暂停天数顺延'});
 Object.assign(I18N.zh, {
   'rem.tab.today':'今天', 'rem.tab.week':'本周', 'rem.tab.overdue':'已逾期', 'rem.tab.all':'全部待办',
   'rem.tab.old':'旧的（逾期30天以上）', 'rem.tab.idChange':'证件变更申请', 'rem.tab.infochange':'护照 → 外国人登录证',

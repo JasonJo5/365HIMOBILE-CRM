@@ -92,7 +92,6 @@ function renderReminders(){
     {key:'expiring', label:'rem.tab.expiring', n:cohortAll.length},
     {key:'postpaidContract', label:'rem.tab.postpaidContract', n:postpaidContractAll.length},
     {key:'idChange', label:'rem.tab.idChange', n:idChangeAll.length},
-    {key:'freeze', label:'rem.tab.freeze', n:freezeTabCount()},
     {key:'infochange', label:'rem.tab.infochange', n:all.filter(r=>r.type==='info_change' && r.uiStatus!=='completed').length},
   ];
   const archTabs = [
@@ -112,7 +111,6 @@ function renderReminders(){
   if(reminderTab==='expiring'){ renderExpiringCohortTab(cohortAll); return; }
   if(reminderTab==='postpaidContract'){ renderPostpaidContractTab(postpaidContractAll); return; }
   if(reminderTab==='idChange'){ renderIdChangeTab(idChangeAll); return; }
-  if(reminderTab==='freeze'){ renderFreezeTab(); return; }
 
   let list = all;
   if(['today','week','overdue','old','done'].includes(reminderTab)) list = all.filter(r=>remBucket(r)===reminderTab);
@@ -311,7 +309,7 @@ function renderIdChangeTab(list){
   });
 }
 
-/* ---------------- Reminders → "Freeze SIM" tab ----------------
+/* ---------------- "Freeze SIM" page (left menu) ----------------
    Find a customer by name or phone, see their postpaid plan, pick the freeze dates (the length
    shows straight away; over 60 days is blocked), save, and copy the carrier text:
    01079802226 / 050227 / 일시정지: 20270101-20270131. Below: every freeze that is on now,
@@ -331,7 +329,7 @@ function freezeListAll(){
   });
   return out;
 }
-function freezeTabCount(){ return freezeListAll().filter(x=> x.state!=='ended').length; }
+function freezeEndingSoonCount(){ const T = todayISO(); return freezeListAll().filter(x=> x.state==='now' && daysBetween(T, x.f.endDate)<=3).length; }
 function fzSearchMatches(q){
   q = String(q||'').trim(); if(!q) return [];
   const ql = q.toLowerCase(), qd = q.replace(/\D/g,'');
@@ -434,9 +432,9 @@ function fzListHtml(){
   const html = group('now', zh?'暂停中':'Frozen now') + group('upcoming', zh?'即将开始':'Starting soon') + group('ended', zh?'最近结束（30天内）':'Ended (last 30 days)');
   return html || `<div class="muted fz-none">${zh?'目前没有暂停的 SIM':'No frozen SIMs right now'}</div>`;
 }
-function renderFreezeTab(){
+function renderFreezePage(){
   const zh = LANG==='zh';
-  document.getElementById('reminderList').innerHTML = `
+  document.getElementById('freezePageBody').innerHTML = `
     <div class="fz-wrap">
       <div class="card fz-new">
         <div class="fz-title">${uiIcon('freeze')} ${zh?'暂停 SIM':'Freeze a SIM'}</div>
@@ -449,8 +447,8 @@ function renderFreezeTab(){
     </div>`;
   const wire = ()=>{
     // onclick (not addEventListener) so re-wiring after a partial redraw never doubles up
-    document.querySelectorAll('#reminderList [data-open-customer]').forEach(el=> el.onclick = ()=> openCustomerDetail(el.getAttribute('data-open-customer')));
-    document.querySelectorAll('#reminderList [data-fz-copy]').forEach(b=> b.onclick = e=>{ e.stopPropagation(); copyTextToClipboard(b.getAttribute('data-fz-copy')); });
+    document.querySelectorAll('#freezePageBody [data-open-customer]').forEach(el=> el.onclick = ()=> openCustomerDetail(el.getAttribute('data-open-customer')));
+    document.querySelectorAll('#freezePageBody [data-fz-copy]').forEach(b=> b.onclick = e=>{ e.stopPropagation(); copyTextToClipboard(b.getAttribute('data-fz-copy')); });
     document.querySelectorAll('#fzResults [data-fz-pick]').forEach(b=> b.onclick = ()=>{
       fzTab.custId = b.getAttribute('data-fz-pick'); fzTab.start = todayISO(); fzTab.end = ''; fzTab.done = null;
       document.getElementById('fzResults').innerHTML = fzResultsHtml();
@@ -465,11 +463,11 @@ function renderFreezeTab(){
       if(!res.ok){ toast(res.error); fzUpdatePreview(); return; }
       fzTab.done = {custId: fzTab.custId, freeze: res.freeze};
       copyTextToClipboard(freezeCopyText(getCustomer(fzTab.custId), res.freeze), zh ? '已暂停，文字已复制' : 'Frozen — text copied');
-      renderReminders(); renderNav();
+      renderFreezePage(); renderNav();
     };
     const another = document.getElementById('fzAnother');
-    if(another) another.onclick = ()=>{ fzTab = {q:'', custId:null, start:'', end:'', done:null}; renderReminders(); const s = document.getElementById('fzSearch'); if(s) s.focus(); };
-    document.querySelectorAll('#reminderList [data-fz-end]').forEach(b=> b.onclick = e=>{
+    if(another) another.onclick = ()=>{ fzTab = {q:'', custId:null, start:'', end:'', done:null}; renderFreezePage(); const s = document.getElementById('fzSearch'); if(s) s.focus(); };
+    document.querySelectorAll('#freezePageBody [data-fz-end]').forEach(b=> b.onclick = e=>{
       e.stopPropagation();
       const [sid, start] = b.getAttribute('data-fz-end').split('|');
       const s = DB.services.find(x=> x.id===sid); const f = s && (s.freezes||[]).find(x=> x.startDate===start);
@@ -480,7 +478,7 @@ function renderFreezeTab(){
       if(!confirm(msg)) return;
       const snap = undoSnapshot([s.customerId]);
       if(endFreezeEarly(s, f)){ saveDB(DB); offerUndo((zh?'已解除暂停 — ':'Unfrozen — ')+(c.name||''), snap); toast(t('toast.unfreezeSaved')); }
-      renderReminders(); renderNav();
+      renderFreezePage(); renderNav();
     });
   };
   const search = document.getElementById('fzSearch');

@@ -899,8 +899,10 @@ def run(b):
     check("unfreezing early keeps only the days really frozen", ae["frozenNow"] and not ae["nowAfter"] and ae["exp"] == ae["want"] and ae["end"] == ae["wantEnd"], ae)
     check("prepaid can't be frozen; no freeze after the contract end or before its start", (not r["prepaid"]) and (not r["afterEnd"]) and (not r["beforeStart"]), [r["prepaid"], r["afterEnd"], r["beforeStart"]])
 
-    # the Reminders -> Freeze SIM tab, as staff use it
-    pg.evaluate("goTo('reminders'); reminderTab='freeze'; renderReminders();"); pg.wait_for_timeout(200)
+    # the Freeze SIM page (left menu), as staff use it
+    pg.evaluate("goTo('freeze')"); pg.wait_for_timeout(200)
+    navs = pg.evaluate("({fz:!!document.querySelector('#navMenu [data-nav=freeze]'), remTab:!!document.querySelector('#reminderTabs [data-tab=freeze]')})")
+    check("Freeze SIM is its own page in the left menu (not a Reminders tab)", navs["fz"] and not navs["remTab"], navs)
     pg.fill("#fzSearch", "7980"); pg.wait_for_timeout(100)
     hits = pg.evaluate("[...document.querySelectorAll('#fzResults .fz-hit')].map(b=>b.textContent.replace(/\\s+/g,' ').trim())")
     pg.fill("#fzSearch", "prepaid only"); pg.wait_for_timeout(100)
@@ -931,6 +933,12 @@ def run(b):
     pg.click("#freezeModalSave"); pg.wait_for_timeout(300)
     mdone = pg.evaluate("({shown:document.getElementById('freezeDoneOverlay')?.classList.contains('show'), t:document.getElementById('fzDoneText')?.textContent})")
     check("profile: 61 days can't be saved; 31 days saves and shows the copy text", m61 and mdone["shown"] and (mdone["t"] or "").startswith("01079802226 / 050227 / 일시정지:"), [m61, mdone])
+    tiles = pg.evaluate("""()=>{ const s = activeSubscriptionFor('fzc'); s.company = '청춘'; s.svcCarrierType = 'SKT알뜰폰';
+        const h = profileActivePlanHtml(s, getCustomer('fzc')); const d = document.createElement('div'); d.innerHTML = h;
+        const p = {type:'prepaid', company:'freeT', svcCarrierType:'LGU알뜰폰', activationDate:todayISO(), expiryDate:addDaysISO(todayISO(),89), durationDays:90};
+        const d2 = document.createElement('div'); d2.innerHTML = profileActivePlanHtml(p, getCustomer('fzp'));
+        return {post:[...d.querySelectorAll('.pf-tile span')].map(x=>x.textContent), pre:[...d2.querySelectorAll('.pf-tile span')].map(x=>x.textContent)}; }""")
+    check("profile: postpaid tile shows the plan name (not the company); prepaid still shows the company", tiles["post"][:2] == ["5G EASY L", "SKT알뜰폰"] and "청춘" not in tiles["post"] and tiles["pre"][0] == "freeT", tiles)
     check("no script errors in Freeze SIM", not errs, errs[:3])
     ctx.close()
 
