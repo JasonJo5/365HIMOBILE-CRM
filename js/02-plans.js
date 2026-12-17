@@ -60,13 +60,11 @@ function computeDelta(current, previous){
   const pct = Math.round(((current-previous)/previous)*100);
   return {pct: Math.abs(pct), up: pct>=0, na:false};
 }
-/* SIM freeze — postpaid only. Korean carriers generally allow a customer to pause billing
-   and usage for up to a fixed cap per contract; 2 months 16 days is modeled as 76 days
-   (2×30 + 16) since that's how the limit is actually communicated, not as a precise
-   calendar calculation. Stored as an array (not a single freeze object) since a customer
-   can freeze more than once across a contract, as long as the total across all of them
-   stays within the cap. */
-const MAX_FREEZE_DAYS = 76; // 2 months 16 days
+/* SIM freeze — postpaid only. A contract can be frozen for at most 60 days in total (was 76
+   until Dec 2026). Stored as an array (not a single freeze object) since a customer can freeze
+   more than once across a contract, as long as the total across all of them stays within the
+   cap. Rules + saving: checkFreeze / applyFreeze in js/04-customer-forms.js. */
+const MAX_FREEZE_DAYS = 60;
 function currentFreezeFor(svc){
   const today = todayISO();
   return (svc.freezes||[]).find(f=> f.startDate<=today && today<=f.endDate) || null;

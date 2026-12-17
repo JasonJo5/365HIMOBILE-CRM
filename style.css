@@ -1898,3 +1898,45 @@ html[data-theme="dark"] .dc-sum-all{background:rgba(148,163,184,.1)}
 .remote-update-pill svg{width:15px;height:15px;flex:none}
 html[data-theme="dark"] .remote-update-pill{background:var(--blue);}
 @keyframes rupIn{from{opacity:0;transform:translate(-50%,-8px)}to{opacity:1;transform:translate(-50%,0)}}
+
+/* ---------------- Reminders → Freeze SIM tab ---------------- */
+.fz-wrap{display:grid;grid-template-columns:minmax(340px,440px) 1fr;gap:18px;align-items:start}
+@media (max-width:1100px){.fz-wrap{grid-template-columns:1fr}}
+.fz-new{padding:18px}
+.fz-title{font-weight:800;font-size:16px;display:flex;align-items:center;gap:6px;margin-bottom:4px}
+.fz-title .ui-ic{width:18px;height:18px;color:var(--blue)}
+.fz-search{width:100%;box-sizing:border-box;margin-top:12px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;font:inherit;font-size:14px;background:var(--card);color:var(--text)}
+.fz-search:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-light)}
+.fz-results{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.fz-hit{display:flex;align-items:center;gap:6px;width:100%;text-align:left;padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:var(--card);font:inherit;color:var(--text);cursor:pointer}
+.fz-hit:hover{border-color:var(--blue)}
+.fz-hit.on{border-color:var(--blue);background:var(--blue-light)}
+.fz-hit.off{cursor:default;opacity:.6}
+.fz-hit-main{display:flex;flex-direction:column;min-width:0;flex:1}
+.fz-hit-main .muted{font-size:12px}
+.fz-hit-plan{font-size:12px;text-align:right;flex:0 1 auto}
+.fz-none{padding:10px 2px;font-size:13px}
+.fz-detail{margin-top:14px;padding-top:14px;border-top:1px solid var(--border)}
+.fz-detail-h{display:flex;align-items:center;gap:4px;margin-bottom:10px}
+.fz-detail-h .muted{font-size:12px}
+.fz-grid{display:flex;flex-direction:column;gap:4px;margin-bottom:12px}
+.fz-kv{display:flex;justify-content:space-between;gap:12px;font-size:13px}
+.fz-kv span{color:var(--text-soft)}
+.fz-kv b{text-align:right}
+.fz-dates{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.fz-preview{min-height:20px;margin:10px 0 12px;font-size:13px;line-height:1.6}
+.fz-copy{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;background:var(--bg);border:1px dashed var(--border)}
+.fz-copy code{font-family:var(--mono);font-size:13.5px;flex:1;word-break:keep-all;overflow-wrap:normal;color:var(--text)}
+.fz-copy-sm{padding:4px 8px;display:inline-flex;flex:0 1 auto}
+.fz-copy-sm code{font-size:12px;white-space:nowrap}
+.fz-row{align-items:flex-start}
+.fz-row-main{flex:1;min-width:0}
+.fz-row-top{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:2px}
+.fz-phone{font-weight:500;white-space:nowrap}
+.fz-row-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.fz-done{margin-top:14px;padding:14px;border-radius:12px;background:var(--green-light);border:1px solid var(--green)}
+.fz-done-h{font-weight:800;color:var(--green);margin-bottom:10px}
+.fz-done .fz-copy{background:var(--card)}
+.fz-group-h{font-weight:800;font-size:13px;color:var(--text-soft);margin:4px 0 8px;display:flex;align-items:center;gap:6px}
+.fz-group-h .n{background:var(--gray-light);border-radius:999px;padding:1px 8px;font-size:12px}
+.fz-list .fz-group-h:not(:first-child){margin-top:16px}

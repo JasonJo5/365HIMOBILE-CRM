@@ -1562,15 +1562,115 @@ function planLabel(svc){
   return `${typeLabel}${svc.plan?' · '+escapeHtml(svc.plan):''}${svc.carrier?' · '+escapeHtml(svc.carrier):''}`;
 }
 /* Freeze SIM (postpaid only) — pauses the contract clock for a chosen stretch of time.
-   The frozen period doesn't count toward the contract, so the expiry date pushes back by
-   exactly however many days end up frozen: an 8-month contract with a 2-month freeze in
-   the middle still delivers a full 8 months of actual active service, just spread across
-   10 real-world months instead of 8. */
+   The frozen period doesn't count toward the contract, so the end date moves back by
+   exactly however many days end up frozen: freeze 2027-01-01 → 2027-01-31 (31 days) and a
+   contract ending 2027-06-30 now ends 2027-07-31. At most MAX_FREEZE_DAYS (60) per contract,
+   across all its freezes together. Both the profile's "Freeze SIM" button and the
+   Reminders → "Freeze SIM" tab use the same functions below, so the rules can't drift apart.
+   A freeze is stored on the postpaid service as {id, startDate, endDate, createdAt}; both
+   dates count as frozen days. */
+
+/* "31 days (≈ 1 month 1 day)" — months counted as 30 days, the way the shop counts them */
+function freezeLenText(days){
+  const zh = LANG==='zh', m = Math.floor(days/30), d = days%30;
+  if(zh) return `${days} 天` + (m ? `（约 ${m} 个月${d ? ` ${d} 天` : ''}）` : '');
+  return `${days} day${days===1?'':'s'}` + (m ? ` (≈ ${m} month${m>1?'s':''}${d ? ` ${d} day${d>1?'s':''}` : ''})` : '');
+}
+/* Checks a planned freeze against every rule. Returns {ok, error?, days, used, left, newExpiry?}. */
+function checkFreeze(svc, start, end){
+  const zh = LANG==='zh';
+  const bad = (z, e, extra)=> Object.assign({ok:false, error: zh ? z : e}, extra||{});
+  if(!svc || svc.type!=='postpaid' || !svc.isActive) return bad('只有生效中的后付卡套餐可以暂停', 'Only a customer with an active postpaid plan can be frozen');
+  if(!isIsoDate(start) || !isIsoDate(end)) return bad('请选择开始和结束日期', 'Choose the start and end dates');
+  if(end < start) return bad('结束日期早于开始日期', 'The end date is before the start date');
+  const days = daysBetween(start, end) + 1;
+  const used = totalFrozenDaysUsed(svc), left = Math.max(0, MAX_FREEZE_DAYS - used);
+  const info = {days, used, left};
+  if(isIsoDate(svc.activationDate) && start < svc.activationDate)
+    return bad(`开始日期早于合约开始日（${fmtDateHuman(svc.activationDate)}）`, `Starts before the contract began (${fmtDateHuman(svc.activationDate)})`, info);
+  if(isIsoDate(svc.expiryDate) && start > svc.expiryDate)
+    return bad(`合约在 ${fmtDateHuman(svc.expiryDate)} 已结束，不能在之后暂停`, `The contract ends ${fmtDateHuman(svc.expiryDate)} — can't freeze after that`, info);
+  const clash = (svc.freezes||[]).find(f=> !(end < f.startDate || start > f.endDate));
+  if(clash) return bad(`与已有的暂停重叠（${fmtDateHuman(clash.startDate)} → ${fmtDateHuman(clash.endDate)}）`, `Overlaps an existing freeze (${fmtDateHuman(clash.startDate)} → ${fmtDateHuman(clash.endDate)})`, info);
+  if(days > left){
+    if(used) return bad(`超过 ${MAX_FREEZE_DAYS} 天上限：本合约已暂停 ${used} 天，最多还能暂停 ${left} 天`, `Over the ${MAX_FREEZE_DAYS}-day limit: this contract already has ${used} frozen days, only ${left} left`, info);
+    return bad(`超过 ${MAX_FREEZE_DAYS} 天，不能暂停`, `Over ${MAX_FREEZE_DAYS} days — can't freeze`, info);
+  }
+  return Object.assign({ok:true, newExpiry: isIsoDate(svc.expiryDate) ? addDaysISO(svc.expiryDate, days) : ''}, info);
+}
+/* Saves a freeze (after checking it). Returns the checkFreeze result plus {freeze, svc}. */
+function applyFreeze(customerId, start, end){
+  const svc = activeSubscriptionFor(customerId);
+  const chk = checkFreeze(svc, start, end);
+  if(!chk.ok) return chk;
+  const snap = undoSnapshot([customerId]);
+  const freeze = {id: uid('fz'), startDate: start, endDate: end, createdAt: todayISO()};
+  svc.freezes = (svc.freezes||[]).concat([freeze]);
+  // the frozen stretch doesn't count toward the contract → end date and length both move back
+  if(isIsoDate(svc.expiryDate)) svc.expiryDate = addDaysISO(svc.expiryDate, chk.days);
+  svc.durationDays = (Number(svc.durationDays)||0) + chk.days;
+  saveDB(DB);
+  const c = getCustomer(customerId) || {};
+  offerUndo((LANG==='zh' ? '已暂停 — ' : 'SIM frozen — ') + (c.name||''), snap);
+  return Object.assign({freeze, svc}, chk);
+}
+/* Ends a freeze early (or cancels one that hasn't started): only the days actually frozen stay
+   added to the contract, so the end date moves forward again by the unused days. */
+function endFreezeEarly(svc, freeze){
+  if(!svc || !freeze) return false;
+  const today = todayISO();
+  if(today > freeze.endDate) return false; // already over — nothing to change
+  const planned = daysBetween(freeze.startDate, freeze.endDate) + 1;
+  let shrinkBy;
+  if(today <= freeze.startDate){
+    // not started yet (or starts today) → remove it completely
+    svc.freezes = (svc.freezes||[]).filter(f=> f!==freeze);
+    shrinkBy = planned;
+  } else {
+    freeze.endDate = addDaysISO(today, -1); // frozen up to yesterday, active again from today
+    shrinkBy = planned - (daysBetween(freeze.startDate, freeze.endDate) + 1);
+  }
+  if(isIsoDate(svc.expiryDate)) svc.expiryDate = addDaysISO(svc.expiryDate, -shrinkBy);
+  svc.durationDays = Math.max(0, (Number(svc.durationDays)||0) - shrinkBy);
+  return true;
+}
+/* 01079802226 / 050227 / 일시정지: 20270101-20270131 — phone / birthday (YYMMDD) / freeze dates */
+function freezeCopyText(c, f){
+  const phone = String((c && c.phone) || '').replace(/\D/g,'');
+  const dob = c && isIsoDate(c.dob) ? c.dob.slice(2,4)+c.dob.slice(5,7)+c.dob.slice(8,10) : '';
+  const ymd = d=> String(d||'').slice(0,10).replace(/-/g,'');
+  return `${phone} / ${dob} / 일시정지: ${ymd(f.startDate)}-${ymd(f.endDate)}`;
+}
+/* "Frozen — copy this" pop-up shown right after a freeze is saved (from the profile). */
+function showFreezeDone(customerId, freeze){
+  const c = getCustomer(customerId) || {}, zh = LANG==='zh';
+  const svc = activeSubscriptionFor(customerId);
+  const text = freezeCopyText(c, freeze);
+  let ov = document.getElementById('freezeDoneOverlay');
+  if(!ov){
+    ov = document.createElement('div'); ov.className = 'overlay'; ov.id = 'freezeDoneOverlay';
+    document.body.appendChild(ov);
+    ov.addEventListener('click', e=>{ if(e.target===ov || e.target.closest('[data-fzdone-close]')) ov.classList.remove('show'); });
+  }
+  ov.innerHTML = `<div class="modal" style="max-width:520px;">
+    <div class="modal-head"><div class="modal-title">${uiIcon('freeze')} ${zh?'已暂停':'SIM frozen'} — ${escapeHtml(c.name||'')}</div><button class="modal-close" data-fzdone-close>✕</button></div>
+    <div class="modal-body">
+      <div class="fz-copy"><code id="fzDoneText">${escapeHtml(text)}</code><button class="btn btn-primary btn-sm" id="fzDoneCopy">${zh?'复制':'Copy'}</button></div>
+      <div class="section-desc" style="margin-top:10px;">${freezeLenText(daysBetween(freeze.startDate, freeze.endDate)+1)} · ${zh?'合约到期日':'Contract end'}: <b>${fmtDateHuman(svc && svc.expiryDate)}</b></div>
+    </div>
+    <div class="modal-foot"><button class="btn btn-ghost" data-fzdone-close>${zh?'关闭':'Close'}</button></div>
+  </div>`;
+  ov.querySelector('#fzDoneCopy').addEventListener('click', ()=> copyTextToClipboard(text));
+  ov.classList.add('show');
+  copyTextToClipboard(text, zh ? '已暂停，文字已复制' : 'Frozen — text copied');
+}
+
+/* ---- profile → "Freeze SIM" modal ---- */
 let freezeCustomerId = null;
-let freezeMode = 'days';
+let freezeMode = 'range';
 function openFreezeSimModal(customerId){
   freezeCustomerId = customerId;
-  freezeMode = 'days';
+  freezeMode = 'range';
   const svc = activeSubscriptionFor(customerId);
   const usedDays = totalFrozenDaysUsed(svc);
   const remaining = Math.max(0, MAX_FREEZE_DAYS - usedDays);
@@ -1582,46 +1682,41 @@ function openFreezeSimModal(customerId){
   document.getElementById('fz_days').value = '';
   document.getElementById('fz_rangeStart').value = todayISO();
   document.getElementById('fz_rangeEnd').value = '';
-  document.getElementById('freezeModeDays').classList.add('active');
-  document.getElementById('freezeModeRange').classList.remove('active');
-  document.getElementById('freezeDaysPane').style.display = '';
-  document.getElementById('freezeRangePane').style.display = 'none';
+  document.getElementById('freezeModeDays').classList.toggle('active', freezeMode==='days');
+  document.getElementById('freezeModeRange').classList.toggle('active', freezeMode==='range');
+  document.getElementById('freezeDaysPane').style.display = freezeMode==='days' ? '' : 'none';
+  document.getElementById('freezeRangePane').style.display = freezeMode==='range' ? '' : 'none';
   updateFreezePreview();
   document.getElementById('freezeSimModalOverlay').classList.add('show');
 }
 function getFreezeModalDates(){
   if(freezeMode==='days'){
     const start = document.getElementById('fz_startDate').value;
-    const days = Number(document.getElementById('fz_days').value)||0;
-    if(!start || days<1) return null;
-    const end = new Date(start); end.setDate(end.getDate()+days-1);
-    return {startDate: start, endDate: end.toISOString().slice(0,10), days};
-  } else {
-    const start = document.getElementById('fz_rangeStart').value;
-    const end = document.getElementById('fz_rangeEnd').value;
-    if(!start || !end || end<start) return null;
-    return {startDate: start, endDate: end, days: daysBetween(start,end)+1};
+    const days = Math.floor(Number(document.getElementById('fz_days').value)||0);
+    if(!isIsoDate(start) || days<1) return null;
+    return {startDate: start, endDate: addDaysISO(start, days-1)};
   }
+  const start = document.getElementById('fz_rangeStart').value;
+  const end = document.getElementById('fz_rangeEnd').value;
+  if(!isIsoDate(start) || !isIsoDate(end)) return null;
+  return {startDate: start, endDate: end};
+}
+function freezePreviewHtml(svc, start, end){
+  const zh = LANG==='zh';
+  if(!isIsoDate(start) || !isIsoDate(end)) return {ok:false, html:''};
+  const chk = checkFreeze(svc, start, end);
+  const len = chk.days ? `<b>${fmtDateHuman(start)} → ${fmtDateHuman(end)}</b> · ${freezeLenText(chk.days)}` : '';
+  if(!chk.ok) return {ok:false, html:`${len ? len+'<br>' : ''}<span style="color:var(--red);">✕ ${escapeHtml(chk.error)}</span>`};
+  return {ok:true, html:`${len}<br><span style="color:var(--green,#16A34A);">✓ ${zh?'合约到期日':'Contract end'}: ${fmtDateHuman(svc.expiryDate)} → <b>${fmtDateHuman(chk.newExpiry)}</b></span>`};
 }
 function updateFreezePreview(){
   const box = document.getElementById('freezePreview');
   const svc = activeSubscriptionFor(freezeCustomerId);
   const range = getFreezeModalDates();
-  if(!range){ box.textContent = ''; return; }
-  const usedDays = totalFrozenDaysUsed(svc);
-  const remaining = MAX_FREEZE_DAYS - usedDays;
-  if(range.days > remaining){
-    box.style.color = 'var(--red)';
-    box.textContent = LANG==='zh'
-      ? `超出可用天数（最多还可暂停 ${remaining} 天）`
-      : `Exceeds available freeze days (max ${remaining} more allowed)`;
-    return;
-  }
-  const newExpiry = new Date(svc.expiryDate); newExpiry.setDate(newExpiry.getDate()+range.days);
+  const p = range ? freezePreviewHtml(svc, range.startDate, range.endDate) : {ok:false, html:''};
   box.style.color = 'var(--text)';
-  box.textContent = LANG==='zh'
-    ? `${fmtDateHuman(range.startDate)} → ${fmtDateHuman(range.endDate)}（共 ${range.days} 天）。合约到期日将顺延至 ${fmtDateHuman(newExpiry.toISOString().slice(0,10))}`
-    : `${fmtDateHuman(range.startDate)} → ${fmtDateHuman(range.endDate)} (${range.days} days). Contract end date will push back to ${fmtDateHuman(newExpiry.toISOString().slice(0,10))}`;
+  box.innerHTML = p.html;
+  document.getElementById('freezeModalSave').disabled = !p.ok;
 }
 document.querySelectorAll('[data-freeze-mode]').forEach(btn=>{
   btn.addEventListener('click', ()=>{
@@ -1634,58 +1729,29 @@ document.querySelectorAll('[data-freeze-mode]').forEach(btn=>{
   });
 });
 ['fz_startDate','fz_days','fz_rangeStart','fz_rangeEnd'].forEach(id=>{
-  document.getElementById(id).addEventListener('input', updateFreezePreview);
+  ['input','change'].forEach(ev=> document.getElementById(id).addEventListener(ev, updateFreezePreview));
 });
 document.getElementById('freezeModalClose').addEventListener('click', closeAllModals);
 document.getElementById('freezeModalCancel').addEventListener('click', closeAllModals);
 document.getElementById('freezeModalSave').addEventListener('click', ()=>{
-  const svc = activeSubscriptionFor(freezeCustomerId);
   const range = getFreezeModalDates();
   if(!range){ toast(LANG==='zh'?'请填写有效的日期/天数':'Please enter valid dates/days'); return; }
-  const usedDays = totalFrozenDaysUsed(svc);
-  if(range.days > MAX_FREEZE_DAYS - usedDays){
-    toast(LANG==='zh'?'超出该合约的可用暂停天数':'This exceeds the freeze days available on this contract');
-    return;
-  }
-  svc.freezes = svc.freezes || [];
-  svc.freezes.push({startDate: range.startDate, endDate: range.endDate});
-  // the frozen stretch doesn't count toward the contract, so both the expiry date and the
-  // nominal contract length push back by exactly the number of days frozen
-  const newExpiry = new Date(svc.expiryDate); newExpiry.setDate(newExpiry.getDate()+range.days);
-  svc.expiryDate = newExpiry.toISOString().slice(0,10);
-  svc.durationDays = (Number(svc.durationDays)||0) + range.days;
-  saveDB(DB);
+  const res = applyFreeze(freezeCustomerId, range.startDate, range.endDate);
+  if(!res.ok){ toast(res.error); return; }
   closeAllModals();
-  toast(t('toast.freezeSaved'));
   openCustomerDetail(freezeCustomerId);
   renderNav();
+  showFreezeDone(freezeCustomerId, res.freeze);
 });
 function unfreezeSim(customerId, refreshProfile){
   const svc = activeSubscriptionFor(customerId);
-  const freeze = currentFreezeFor(svc);
+  const freeze = svc && currentFreezeFor(svc);
   if(!freeze) return;
-  const today = todayISO();
-  const originalDays = daysBetween(freeze.startDate, freeze.endDate)+1;
-  // Ending early means fewer days actually ended up frozen than planned — the contract
-  // extension has to shrink to match, or the customer would end up with extra "free" days
-  // added that they never actually lost.
-  if(today <= freeze.startDate){
-    // never actually started - remove entirely, nothing to shrink
-    svc.freezes = svc.freezes.filter(f=>f!==freeze);
-    const newExpiry = new Date(svc.expiryDate); newExpiry.setDate(newExpiry.getDate()-originalDays);
-    svc.expiryDate = newExpiry.toISOString().slice(0,10);
-    svc.durationDays = Math.max(0, (Number(svc.durationDays)||0) - originalDays);
-  } else {
-    const actualDays = daysBetween(freeze.startDate, today); // ends the day before today
-    const yesterday = new Date(today); yesterday.setDate(yesterday.getDate()-1);
-    freeze.endDate = yesterday.toISOString().slice(0,10);
-    const shrinkBy = originalDays - actualDays;
-    const newExpiry = new Date(svc.expiryDate); newExpiry.setDate(newExpiry.getDate()-shrinkBy);
-    svc.expiryDate = newExpiry.toISOString().slice(0,10);
-    svc.durationDays = Math.max(0, (Number(svc.durationDays)||0) - shrinkBy);
-  }
+  const snap = undoSnapshot([customerId]);
+  if(!endFreezeEarly(svc, freeze)) return;
   saveDB(DB);
   toast(t('toast.unfreezeSaved'));
+  offerUndo((LANG==='zh' ? '已解除暂停 — ' : 'Unfrozen — ') + ((getCustomer(customerId)||{}).name||''), snap);
   // Only reopens the profile modal when called FROM the profile (its default) — calling
   // this from Sheet View with refreshProfile=false avoids popping the profile open over
   // whatever the person was actually looking at, since they never asked to see it.
