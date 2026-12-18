@@ -415,72 +415,134 @@ function fzUpdatePreview(){
   if(hint){ const h = freezeDobHint(fzTab.dob); hint.innerHTML = h.html; dobOk = !!h.iso; }
   btn.disabled = !(p.ok && dobOk);
 }
+/* --- the page: list of freezes (search, filter chips, foldable sections) + "Freeze a SIM" pop-up --- */
+let fzList = {q:'', filter:'all'};
+function fzFoldState(){ try{ return JSON.parse(localStorage.getItem('himobile_fz_fold')||'{}') || {}; }catch(e){ return {}; } }
+function fzSetFold(state, folded){ const f = fzFoldState(); f[state] = folded; try{ localStorage.setItem('himobile_fz_fold', JSON.stringify(f)); }catch(e){} }
+function fzMatchesQuery(x, q){
+  q = String(q||'').trim().toLowerCase(); if(!q) return true;
+  const qd = q.replace(/\D/g,'');
+  if(String(x.c.name||'').toLowerCase().includes(q)) return true;
+  if(qd.length>=3 && (String(x.c.phone||'').replace(/\D/g,'').includes(qd) || (x.f.startDate+x.f.endDate).replace(/-/g,'').includes(qd))) return true;
+  return String(x.s.plan||'').toLowerCase().includes(q) || String(x.s.partnerCompany||'').toLowerCase().includes(q);
+}
+function fzRowHtml({c, s, f, state}){
+  const zh = LANG==='zh', today = todayISO();
+  const text = freezeCopyText(c, f), key = `${s.id}|${freezeKey(f)}`;
+  let pill, accent;
+  if(state==='now'){ const n = daysBetween(today, freezeLastDay(f)) + 1; accent = n<=3 ? '#EA580C' : '#2563EB';
+    pill = `<span class="pill ${n<=3?'pill-orange':'pill-blue'}">${zh?`还剩 ${n} 天`:`${n} day${n>1?'s':''} left`}</span>`; }
+  else if(state==='upcoming'){ const n = daysBetween(today, f.startDate); accent = '#7C3AED';
+    pill = `<span class="pill pill-purple">${zh?`${n} 天后开始`:`starts in ${n} day${n>1?'s':''}`}</span>`; }
+  else { accent = '#94A3B8'; pill = `<span class="pill fzl-ended">${zh?'已结束':'ended'}</span>`; }
+  const endBtn = state==='now' ? `<button class="btn btn-sm btn-ghost fzl-danger" data-fz-end="${key}">${zh?'解除暂停':'Unfreeze'}</button>`
+    : state==='upcoming' ? `<button class="btn btn-sm btn-ghost fzl-danger" data-fz-end="${key}">${zh?'取消':'Cancel'}</button>` : '';
+  const editBtn = state!=='ended' ? `<button class="btn btn-sm btn-ghost" data-fz-edit="${key}">${zh?'修改':'Edit'}</button>` : '';
+  return `<div class="fz-row fzl-row" style="--accent:${accent};">
+    <div class="fzl-line1">
+      <div class="fzl-who"><span class="avatar">${initials(c.name)}</span>
+        <div class="fzl-who-t"><b data-open-customer="${c.id}">${escapeHtml(c.name||'')}</b><span class="muted">${escapeHtml(c.phone||'')}${s.plan?` · ${escapeHtml(s.plan)}`:''}</span></div></div>
+      <div class="fzl-when"><b>${fmtDateHuman(f.startDate)} → ${fmtDateHuman(f.endDate)}</b><span class="muted">${freezeLenText(freezeDays(f))}</span></div>
+      <div class="fzl-status">${pill}</div>
+      <div class="fzl-act">
+        <button class="btn btn-sm btn-ghost" data-fz-copy="${escapeHtml(text)}">${zh?'复制':'Copy'}</button>
+        <button class="btn btn-sm btn-ghost" data-fz-print="${key}"><span class="ff-ic">${remSvg('print')}</span> ${zh?'打印':'Print'}</button>
+        ${editBtn}${endBtn}
+      </div>
+    </div>
+    <div class="fzl-line2">
+      <div class="fz-copy fz-copy-sm"><code>${escapeHtml(text)}</code></div>
+      <span class="muted">${zh?'合约到期':'Contract end'} ${fmtDateHuman(s.expiryDate)}</span>
+      ${freezeDobFixHtml(c)}
+    </div>
+  </div>`;
+}
 function fzListHtml(){
-  const zh = LANG==='zh', today = todayISO(), all = freezeListAll();
-  const group = (state, title)=>{
-    const items = all.filter(x=> x.state===state).sort((a,b)=> state==='ended' ? b.f.endDate.localeCompare(a.f.endDate) : (state==='now' ? a.f.endDate.localeCompare(b.f.endDate) : a.f.startDate.localeCompare(b.f.startDate)));
-    if(!items.length) return '';
-    return `<div class="fz-group-h">${title} <span class="n">${items.length}</span></div>` + items.map(({c, s, f})=>{
-      const text = freezeCopyText(c, f), key = `${s.id}|${freezeKey(f)}`;
-      let pill, accent;
-      if(state==='now'){ const n = daysBetween(today, freezeLastDay(f)) + 1; accent = n<=3 ? '#EA580C' : '#2563EB';
-        pill = `<span class="pill ${n<=3?'pill-orange':'pill-blue'}">${zh?`还剩 ${n} 天`:`${n} day${n>1?'s':''} left`}</span>`; }
-      else if(state==='upcoming'){ const n = daysBetween(today, f.startDate); accent = '#7C3AED';
-        pill = `<span class="pill pill-blue">${zh?`${n} 天后开始`:`starts in ${n} day${n>1?'s':''}`}</span>`; }
-      else { accent = '#94A3B8'; pill = `<span class="pill">${zh?'已结束':'ended'} ${fmtDateHuman(freezeLastDay(f))}</span>`; }
-      const act = state==='now' ? `<button class="btn btn-sm btn-ghost" data-fz-edit="${key}">${zh?'修改':'Edit'}</button><button class="btn btn-sm btn-ghost" data-fz-end="${key}">${zh?'解除暂停':'Unfreeze now'}</button>`
-        : state==='upcoming' ? `<button class="btn btn-sm btn-ghost" data-fz-edit="${key}">${zh?'修改':'Edit'}</button><button class="btn btn-sm btn-ghost" data-fz-end="${key}">${zh?'取消暂停':'Cancel freeze'}</button>` : '';
-      return `<div class="rem-row fz-row" style="--accent:${accent};">
-        <span class="avatar">${initials(c.name)}</span>
-        <div class="fz-row-main">
-          <div class="fz-row-top">
-            <div><b data-open-customer="${c.id}" style="cursor:pointer;">${escapeHtml(c.name||'')}</b> <span class="muted fz-phone">${escapeHtml(c.phone||'')}</span></div>
-            ${pill}
-          </div>
-          <div class="muted" style="font-size:12px;">${fmtDateHuman(f.startDate)} → ${fmtDateHuman(f.endDate)} · ${freezeLenText(freezeDays(f))} · ${zh?'合约到期':'contract end'} ${fmtDateHuman(s.expiryDate)}</div>
-          <div class="fz-row-bar">
-            <div class="fz-copy fz-copy-sm"><code>${escapeHtml(text)}</code></div>
-            <button class="btn btn-sm btn-ghost" data-fz-copy="${escapeHtml(text)}">${zh?'复制':'Copy'}</button>
-            <button class="btn btn-sm btn-ghost" data-fz-print="${key}"><span class="ff-ic">${remSvg('print')}</span> ${zh?'打印表格':'Print form'}</button>
-            ${act}
-            ${freezeDobFixHtml(c)}
-          </div>
-        </div>
-      </div>`;
-    }).join('');
-  };
-  const html = group('now', zh?'暂停中':'Frozen now') + group('upcoming', zh?'即将开始':'Starting soon') + group('ended', zh?'最近结束（30天内）':'Ended (last 30 days)');
-  return html || `<div class="muted fz-none">${zh?'目前没有暂停的 SIM':'No frozen SIMs right now'}</div>`;
+  const zh = LANG==='zh', all = freezeListAll(), fold = fzFoldState();
+  const shown = all.filter(x=> fzMatchesQuery(x, fzList.q));
+  const groups = [['now', zh?'暂停中':'Frozen now'], ['upcoming', zh?'即将开始':'Starting soon'], ['ended', zh?'最近结束（30天内）':'Ended (last 30 days)']]
+    .filter(([st])=> fzList.filter==='all' || fzList.filter===st);
+  let html = '';
+  groups.forEach(([st, title])=>{
+    const items = shown.filter(x=> x.state===st).sort((a,b)=> st==='ended' ? b.f.endDate.localeCompare(a.f.endDate) : (st==='now' ? a.f.endDate.localeCompare(b.f.endDate) : a.f.startDate.localeCompare(b.f.startDate)));
+    if(!items.length) return;
+    const folded = !!fold[st] && !fzList.q.trim(); // a search always opens the sections
+    html += `<div class="fzl-group${folded?' folded':''}">
+      <button type="button" class="fzl-group-h" data-fz-fold="${st}"><span class="fzl-caret">▾</span>${title}<span class="n">${items.length}</span></button>
+      <div class="fzl-rows">${items.map(fzRowHtml).join('')}</div></div>`;
+  });
+  if(html) return html;
+  if(fzList.q.trim()) return `<div class="fzl-empty">${zh?`没有找到「${escapeHtml(fzList.q)}」的暂停记录`:`No frozen SIM matches "${escapeHtml(fzList.q)}"`}
+    <button class="btn btn-primary btn-sm" data-fz-new-q="1">＋ ${zh?`为「${escapeHtml(fzList.q)}」暂停 SIM`:`Freeze a SIM for "${escapeHtml(fzList.q)}"`}</button></div>`;
+  return `<div class="fzl-empty">${zh?'目前没有暂停的 SIM':'No frozen SIMs right now'}<button class="btn btn-primary btn-sm" data-fz-new-q="">＋ ${zh?'暂停 SIM':'Freeze a SIM'}</button></div>`;
+}
+function renderFreezeList(){
+  const box = document.getElementById('fzListBox'); if(!box) return;
+  const zh = LANG==='zh', all = freezeListAll();
+  const cnt = st=> all.filter(x=> x.state===st).length;
+  document.getElementById('fzStats').innerHTML = [['all', zh?'全部':'All', all.length], ['now', zh?'暂停中':'Frozen now', cnt('now')], ['upcoming', zh?'即将开始':'Starting soon', cnt('upcoming')], ['ended', zh?'最近结束':'Ended (30 days)', cnt('ended')]]
+    .map(([k, l, n])=> `<button type="button" class="fzl-stat fzl-stat-${k}${fzList.filter===k?' on':''}" data-fz-filter="${k}"><span class="v">${n}</span><span class="l">${l}</span></button>`).join('');
+  box.innerHTML = fzListHtml();
+  const body = document.getElementById('freezePageBody');
+  body.querySelectorAll('[data-fz-filter]').forEach(b=> b.onclick = ()=>{ fzList.filter = b.getAttribute('data-fz-filter'); renderFreezeList(); });
+  box.querySelectorAll('[data-fz-fold]').forEach(b=> b.onclick = ()=>{
+    const st = b.getAttribute('data-fz-fold'), g = b.closest('.fzl-group'); const now = !g.classList.contains('folded');
+    g.classList.toggle('folded', now); fzSetFold(st, now); });
+  box.querySelectorAll('[data-open-customer]').forEach(el=> el.onclick = ()=> openCustomerDetail(el.getAttribute('data-open-customer')));
+  box.querySelectorAll('[data-fz-new-q]').forEach(b=> b.onclick = ()=> openFreezeNewModal(b.getAttribute('data-fz-new-q') ? fzList.q : ''));
+  wireFreezeButtons(box, renderFreezeList);
 }
 function renderFreezePage(){
   const zh = LANG==='zh';
   const body = document.getElementById('freezePageBody');
   body.innerHTML = `
-    <div class="fz-wrap">
-      <div class="card fz-new">
-        <div class="fz-title">${uiIcon('freeze')} ${zh?'暂停 SIM':'Freeze a SIM'}</div>
-        <div class="section-desc">${zh?`仅限后付卡 · 每个合约最多 ${MAX_FREEZE_DAYS} 天 · 暂停多少天，合约到期日就顺延多少天`:`Postpaid only · max ${MAX_FREEZE_DAYS} days per contract · the contract end date moves back by the frozen days`}</div>
-        <input type="search" id="fzSearch" class="fz-search" placeholder="${zh?'搜索姓名或电话号码':'Search name or phone number'}" value="${escapeHtml(fzTab.q)}" autocomplete="off">
-        <div id="fzResults" class="fz-results">${fzTab.done ? '' : fzResultsHtml()}</div>
-        <div id="fzPick">${fzPickHtml()}</div>
+    <div class="fzl-top">
+      <div class="fzl-stats" id="fzStats"></div>
+      <div class="fzl-tools">
+        <div class="fzl-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <input type="search" id="fzListSearch" placeholder="${zh?'搜索已暂停：姓名、电话、日期':'Search frozen SIMs: name, phone, date'}" value="${escapeHtml(fzList.q)}" autocomplete="off"></div>
+        <button class="btn btn-primary" id="fzNewBtn">＋ ${zh?'暂停 SIM':'Freeze a SIM'}</button>
       </div>
-      <div class="fz-list">${fzListHtml()}</div>
-    </div>`;
-  const redrawLeft = ()=>{ document.getElementById('fzResults').innerHTML = fzTab.done ? '' : fzResultsHtml(); document.getElementById('fzPick').innerHTML = fzPickHtml(); wire(); fzUpdatePreview(); };
+    </div>
+    <div class="section-desc fzl-rule">${zh?`仅限后付卡 · 每个合约最多 ${MAX_FREEZE_DAYS} 天 · 在最短使用期内暂停，到期日顺延暂停的天数`:`Postpaid only · max ${MAX_FREEZE_DAYS} days per contract · a freeze inside the minimum period moves the contract end back by the frozen days`}</div>
+    <div class="fz-list" id="fzListBox"></div>`;
+  const ls = document.getElementById('fzListSearch');
+  ls.addEventListener('input', ()=>{ fzList.q = ls.value; renderFreezeList(); });
+  document.getElementById('fzNewBtn').onclick = ()=> openFreezeNewModal('');
+  renderFreezeList();
+}
+/* "Freeze a SIM" pop-up: search → pick → dates (length + 60-day check) → save → copy / print */
+function openFreezeNewModal(prefill){
+  const zh = LANG==='zh';
+  fzReset(); fzTab.q = prefill || '';
+  let ov = document.getElementById('fzNewOverlay');
+  if(!ov){ ov = document.createElement('div'); ov.className = 'overlay'; ov.id = 'fzNewOverlay'; document.body.appendChild(ov); }
+  ov.innerHTML = `<div class="modal" style="max-width:560px;">
+    <div class="modal-head"><div class="modal-title">${uiIcon('freeze')} ${zh?'暂停 SIM':'Freeze a SIM'}</div><button class="modal-close" data-fzn-close>✕</button></div>
+    <div class="modal-body fz-new">
+      <div class="section-desc">${zh?`仅限后付卡 · 每个合约最多 ${MAX_FREEZE_DAYS} 天`:`Postpaid only · max ${MAX_FREEZE_DAYS} days per contract`}</div>
+      <input type="search" id="fzSearch" class="fz-search" placeholder="${zh?'搜索姓名或电话号码':'Search name or phone number'}" value="${escapeHtml(fzTab.q)}" autocomplete="off">
+      <div id="fzResults" class="fz-results"></div>
+      <div id="fzPick"></div>
+    </div>
+  </div>`;
+  const close = ()=>{ ov.classList.remove('show'); fzReset(); };
+  ov.querySelectorAll('[data-fzn-close]').forEach(b=> b.onclick = close);
+  ov.onclick = e=>{ if(e.target===ov) close(); };
+  const redraw = ()=>{ ov.querySelector('#fzResults').innerHTML = fzTab.done ? '' : fzResultsHtml(); ov.querySelector('#fzPick').innerHTML = fzPickHtml(); wire(); fzUpdatePreview(); };
   const wire = ()=>{
-    // onclick (not addEventListener) so re-wiring after a partial redraw never doubles up
-    body.querySelectorAll('[data-open-customer]').forEach(el=> el.onclick = ()=> openCustomerDetail(el.getAttribute('data-open-customer')));
-    wireFreezeButtons(body, renderFreezePage);
-    body.querySelectorAll('#fzResults [data-fz-pick]').forEach(b=> b.onclick = ()=>{
+    ov.querySelectorAll('[data-open-customer]').forEach(el=> el.onclick = ()=>{ close(); openCustomerDetail(el.getAttribute('data-open-customer')); });
+    wireFreezeButtons(ov, ()=>{ redraw(); renderFreezeList(); });
+    ov.querySelectorAll('#fzResults [data-fz-pick]').forEach(b=> b.onclick = ()=>{
       fzTab.custId = b.getAttribute('data-fz-pick'); fzTab.start = todayISO(); fzTab.end = ''; fzTab.dob = ''; fzTab.done = null;
       const c = getCustomer(fzTab.custId); fzTab.q = (c && c.name) || fzTab.q;
-      document.getElementById('fzSearch').value = fzTab.q;
-      redrawLeft();
-      const e = document.getElementById('fzEnd'); if(e) e.focus();
+      ov.querySelector('#fzSearch').value = fzTab.q;
+      redraw();
+      const e = ov.querySelector('#fzEnd'); if(e) e.focus();
     });
-    ['fzStart','fzEnd','fzDob'].forEach(id=>{ const el = document.getElementById(id); if(!el) return;
+    ['fzStart','fzEnd','fzDob'].forEach(id=>{ const el = ov.querySelector('#'+id); if(!el) return;
       el.oninput = el.onchange = ()=>{ fzTab[{fzStart:'start', fzEnd:'end', fzDob:'dob'}[id]] = el.value; fzUpdatePreview(); }; });
-    const save = document.getElementById('fzSave');
+    const save = ov.querySelector('#fzSave');
     if(save) save.onclick = ()=>{
       const needDob = !isIsoDate((getCustomer(fzTab.custId)||{}).dob), dob = needDob ? freezeParseDob(fzTab.dob) : '';
       if(needDob && !dob){ toast(zh?'请填写生日':'Please enter the birthday'); fzUpdatePreview(); return; }
@@ -488,19 +550,22 @@ function renderFreezePage(){
       if(!res.ok){ toast(res.error); fzUpdatePreview(); return; }
       fzTab.done = {custId: fzTab.custId, freeze: res.freeze};
       copyTextToClipboard(freezeCopyText(getCustomer(fzTab.custId), res.freeze), zh ? '已暂停，文字已复制' : 'Frozen — text copied');
-      renderFreezePage(); renderNav();
+      redraw(); renderFreezeList(); renderNav();
     };
-    // Back / Cancel / Freeze another → empty form, ready to search again
-    ['fzBack','fzCancel','fzAnother'].forEach(id=>{ const b = document.getElementById(id); if(b) b.onclick = ()=>{ fzReset(); renderFreezePage(); const s = document.getElementById('fzSearch'); if(s) s.focus(); }; });
+    const back = ov.querySelector('#fzBack'), another = ov.querySelector('#fzAnother');
+    [back, another].forEach(b=>{ if(b) b.onclick = ()=>{ fzReset(); ov.querySelector('#fzSearch').value = ''; redraw(); ov.querySelector('#fzSearch').focus(); }; });
+    const cancel = ov.querySelector('#fzCancel'); if(cancel) cancel.onclick = close;
   };
-  const search = document.getElementById('fzSearch');
+  const search = ov.querySelector('#fzSearch');
   search.addEventListener('input', ()=>{
     fzTab.q = search.value;
     // typing a different name (or clearing the box) drops the customer that was picked
     if(fzTab.done || fzTab.custId){ fzTab.custId = null; fzTab.start = ''; fzTab.end = ''; fzTab.dob = ''; fzTab.done = null; }
-    redrawLeft();
+    redraw();
   });
-  wire(); fzUpdatePreview();
+  redraw();
+  ov.classList.add('show');
+  setTimeout(()=> search.focus(), 40);
 }
 
 /* ---------------- ORDERS PAGE ---------------- */
