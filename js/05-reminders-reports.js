@@ -859,7 +859,7 @@ function renderIO(){
    ============================================================ */
 const PREPAID_STD_DAYS = PREPAID_PLANS.map(p=>p.days);            // 15, 30, 60, 90
 const PREPAID_PRICE_DAYS = {20000:15, 30000:30, 40000:60, 55000:90, 36000:30, 36300:30};
-function frozenDaysOf(svc){ return (svc.freezes||[]).reduce((a,f)=> a + (isIsoDate(f.startDate)&&isIsoDate(f.endDate) ? freezeDays(f) : 0), 0); }
+function frozenDaysOf(svc){ return (svc.freezes||[]).reduce((a,f)=> a + (isIsoDate(f.startDate)&&isIsoDate(f.endDate) ? freezeAdded(f) : 0), 0); } // days the freezes added to the contract
 function nearestOf(list, v){ return list.reduce((b,x)=> Math.abs(x-v)<Math.abs(b-v)?x:b, list[0]); }
 function runPlanCheck(includeHistory){
   const out = [];

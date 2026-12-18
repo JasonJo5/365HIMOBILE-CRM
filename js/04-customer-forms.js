@@ -789,7 +789,13 @@ function profileActivePlanHtml(s, c){
   const tile = (k,v,cls)=> `<div class="pf-tile${cls?' '+cls:''}"><b>${escapeHtml(__T(k))}</b><span>${escapeHtml(v)}</span></div>`;
   // postpaid: the first tile shows the plan name (e.g. 5G EASY L) instead of the company;
   // prepaid keeps the company (freeT etc.), which is what staff check most there
-  const first = s.type==='postpaid' ? (s.plan ? tile('Plan', s.plan) : '') : (s.company ? tile('Company', s.company) : '');
+  // postpaid: plan name with its monthly price, and the partner company (SK / LG / KTM…)
+  let first;
+  if(s.type==='postpaid'){
+    const opt = POSTPAID_PLAN_OPTIONS.find(p=> String(p.name).toUpperCase()===String(s.plan||'').trim().toUpperCase());
+    const fee = Number(s.monthlyFee)>0 ? Number(s.monthlyFee) : (opt ? opt.fee : 0);
+    first = tile('Plan', s.plan ? (fee ? `${s.plan} · ${fmtWon(fee)}` : s.plan) : '—') + (s.partnerCompany ? tile('Partner company', s.partnerCompany) : '');
+  } else first = s.company ? tile('Company', s.company) : '';
   const tiles = (first||s.svcCarrierType||len) ? `<div class="pf-tiles">${
       first + (s.svcCarrierType?tile('Carrier type', s.svcCarrierType):'') +
       (len?tile('Plan length', len[1], /^(m[123]|rc|ext)$/.test(len[0])?len[0]:''):'')}</div>` : '';
@@ -1568,8 +1574,11 @@ function planLabel(svc){
   return `${typeLabel}${svc.plan?' · '+escapeHtml(svc.plan):''}${svc.carrier?' · '+escapeHtml(svc.carrier):''}`;
 }
 /* Freeze SIM (postpaid only) — pauses the contract clock for a chosen stretch of time.
-   The frozen days don't count toward the contract, so the end date moves back by exactly the
-   frozen days. Max MAX_FREEZE_DAYS (60) per contract, all its freezes together.
+   The "contract" here is the MINIMUM usage period (245/365 days): the plan carries on after it.
+   A freeze that starts inside that period pauses it, so its end date moves back by exactly the
+   frozen days. A freeze that starts after it (the minimum period is already done) is allowed
+   too, but moves nothing. Each freeze remembers what it added (f.added). Max
+   MAX_FREEZE_DAYS (60) per contract, all its freezes together.
    Counting (Dec 2026): From = first frozen day, To = the day the SIM works again, so
    Dec 20 → Feb 18 = 60 days, like a calendar counts. Those freezes are saved with excl:true;
    older ones (no excl) counted the To day as frozen too, and keep their old count
@@ -1596,11 +1605,13 @@ function checkFreeze(svc, start, end, except){
   const days = daysBetween(start, end);
   const used = totalFrozenDaysUsed(svc, except), left = Math.max(0, MAX_FREEZE_DAYS - used);
   const info = {days, used, left};
-  const baseExpiry = isIsoDate(svc.expiryDate) ? (except ? addDaysISO(svc.expiryDate, -freezeDays(except)) : svc.expiryDate) : '';
+  const baseExpiry = isIsoDate(svc.expiryDate) ? (except ? addDaysISO(svc.expiryDate, -freezeAdded(except)) : svc.expiryDate) : '';
   if(isIsoDate(svc.activationDate) && start < svc.activationDate)
     return bad(`开始日期早于合约开始日（${fmtDateHuman(svc.activationDate)}）`, `Starts before the contract began (${fmtDateHuman(svc.activationDate)})`, info);
-  if(baseExpiry && start > baseExpiry)
-    return bad(`合约在 ${fmtDateHuman(baseExpiry)} 已结束，不能在之后暂停`, `The contract ends ${fmtDateHuman(baseExpiry)} — can't freeze after that`, info);
+  // starts inside the minimum period → it pauses it (end moves back); after it → nothing to move
+  info.extends = !!baseExpiry && start < baseExpiry;
+  info.added = info.extends ? days : 0;
+  info.baseExpiry = baseExpiry;
   const last = addDaysISO(end, -1);
   const clash = (svc.freezes||[]).find(f=> f!==except && !(last < f.startDate || start > freezeLastDay(f)));
   if(clash) return bad(`与已有的暂停重叠（${fmtDateHuman(clash.startDate)} → ${fmtDateHuman(clash.endDate)}）`, `Overlaps another freeze (${fmtDateHuman(clash.startDate)} → ${fmtDateHuman(clash.endDate)})`, info);
@@ -1608,8 +1619,10 @@ function checkFreeze(svc, start, end, except){
     if(used) return bad(`超过 ${MAX_FREEZE_DAYS} 天上限：本合约已暂停 ${used} 天，最多还能暂停 ${left} 天`, `Over the ${MAX_FREEZE_DAYS}-day limit: this contract already has ${used} frozen days, only ${left} left`, info);
     return bad(`超过 ${MAX_FREEZE_DAYS} 天，不能暂停`, `Over ${MAX_FREEZE_DAYS} days — can't freeze`, info);
   }
-  return Object.assign({ok:true, newExpiry: baseExpiry ? addDaysISO(baseExpiry, days) : ''}, info);
+  return Object.assign({ok:true, newExpiry: baseExpiry ? addDaysISO(baseExpiry, info.added) : ''}, info);
 }
+/* days this freeze added to the contract end (older freezes: all their frozen days) */
+function freezeAdded(f){ return (f && f.added!=null) ? (Number(f.added)||0) : freezeDays(f); }
 /* Birthday typed in a freeze form when the profile has none: 050227, 2005-02-27, 20050227,
    or an ARC number (050227-7200083, whose 7th digit gives the century). '' if not a real date. */
 function freezeParseDob(v){
@@ -1636,11 +1649,11 @@ function applyFreeze(customerId, start, end, opts){
   const snap = undoSnapshot([customerId]);
   const cust = getCustomer(customerId);
   if(cust && opts && isIsoDate(opts.dob) && !isIsoDate(cust.dob)) cust.dob = opts.dob; // undo also takes it back off
-  const freeze = {id: uid('fz'), startDate: start, endDate: end, excl: true, createdAt: todayISO()};
+  const freeze = {id: uid('fz'), startDate: start, endDate: end, excl: true, added: chk.added, createdAt: todayISO()};
   svc.freezes = (svc.freezes||[]).concat([freeze]);
-  // the frozen stretch doesn't count toward the contract → end date and length both move back
-  if(isIsoDate(svc.expiryDate)) svc.expiryDate = addDaysISO(svc.expiryDate, chk.days);
-  svc.durationDays = (Number(svc.durationDays)||0) + chk.days;
+  // frozen days inside the minimum period don't count → end date and length both move back
+  if(isIsoDate(svc.expiryDate)) svc.expiryDate = addDaysISO(svc.expiryDate, chk.added);
+  svc.durationDays = (Number(svc.durationDays)||0) + chk.added;
   saveDB(DB);
   offerUndo((LANG==='zh' ? '已暂停 — ' : 'SIM frozen — ') + ((cust||{}).name||''), snap);
   return Object.assign({freeze, svc}, chk);
@@ -1650,8 +1663,8 @@ function editFreeze(svc, freeze, start, end){
   const chk = checkFreeze(svc, start, end, freeze);
   if(!chk.ok) return chk;
   const snap = undoSnapshot([svc.customerId]);
-  const diff = chk.days - freezeDays(freeze);
-  freeze.startDate = start; freeze.endDate = end; freeze.excl = true;
+  const diff = chk.added - freezeAdded(freeze);
+  freeze.startDate = start; freeze.endDate = end; freeze.excl = true; freeze.added = chk.added;
   if(isIsoDate(svc.expiryDate)) svc.expiryDate = addDaysISO(svc.expiryDate, diff);
   svc.durationDays = Math.max(0, (Number(svc.durationDays)||0) + diff);
   saveDB(DB);
@@ -1664,16 +1677,19 @@ function endFreezeEarly(svc, freeze){
   if(!svc || !freeze) return false;
   const today = todayISO();
   if(today > freezeLastDay(freeze)) return false; // already over — nothing to change
-  const planned = freezeDays(freeze);
+  const oldAdded = freezeAdded(freeze);
+  const base = isIsoDate(svc.expiryDate) ? addDaysISO(svc.expiryDate, -oldAdded) : '';
   let shrinkBy;
   if(today <= freeze.startDate){
     // not started yet (or starts today) → remove it completely
     svc.freezes = (svc.freezes||[]).filter(f=> f!==freeze);
-    shrinkBy = planned;
+    shrinkBy = oldAdded;
   } else {
-    // frozen up to yesterday, working again from today
+    // frozen up to yesterday, working again from today; only days inside the minimum period stay added
     freeze.endDate = freeze.excl ? today : addDaysISO(today, -1);
-    shrinkBy = planned - freezeDays(freeze);
+    const newAdded = (base && freeze.startDate < base) ? freezeDays(freeze) : 0;
+    freeze.added = newAdded;
+    shrinkBy = oldAdded - newAdded;
   }
   if(isIsoDate(svc.expiryDate)) svc.expiryDate = addDaysISO(svc.expiryDate, -shrinkBy);
   svc.durationDays = Math.max(0, (Number(svc.durationDays)||0) - shrinkBy);
@@ -1918,6 +1934,7 @@ function freezePreviewHtml(svc, start, end, except){
   const chk = checkFreeze(svc, start, end, except);
   const len = chk.days ? `<b>${fmtDateHuman(start)} → ${fmtDateHuman(end)}</b> · ${freezeLenText(chk.days)}` : '';
   if(!chk.ok) return {ok:false, html:`${len ? len+'<br>' : ''}<span style="color:var(--red);">✕ ${escapeHtml(chk.error)}</span>`};
+  if(!chk.extends && chk.baseExpiry) return {ok:true, html:`${len}<br><span style="color:var(--green,#16A34A);">✓ ${zh?`最短使用期已在 ${fmtDateHuman(chk.baseExpiry)} 满了 — 到期日不变`:`Minimum period already done (${fmtDateHuman(chk.baseExpiry)}) — end date stays the same`}</span>`};
   return {ok:true, html:`${len}<br><span style="color:var(--green,#16A34A);">✓ ${zh?'合约到期日':'Contract end'}: ${fmtDateHuman(svc.expiryDate)} → <b>${fmtDateHuman(chk.newExpiry)}</b></span>`};
 }
 function updateFreezePreview(){

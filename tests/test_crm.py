@@ -886,7 +886,14 @@ def run(b):
         const old = {startDate:A(-5), endDate:A(5)};  // saved before Dec 2026: end day counted as frozen
         out.oldf = {days:freezeDays(old), now:isServiceCurrentlyFrozen({freezes:[old]})};
         out.prepaid = checkFreeze(activeSubscriptionFor('fzp'), A(1), A(10)).ok;
-        out.afterEnd = checkFreeze(svc, addDaysISO(svc.expiryDate,1), addDaysISO(svc.expiryDate,5)).ok;
+        // the 'contract' is only the minimum period: freezing after it is fine and moves nothing
+        const endNow = svc.expiryDate, pa = checkFreeze(svc, addDaysISO(endNow,1), addDaysISO(endNow,11));
+        const ra = applyFreeze('fzc', addDaysISO(endNow,1), addDaysISO(endNow,11));
+        out.afterEnd = {ok:pa.ok, added:pa.added, same: svc.expiryDate===endNow, prev: freezePreviewHtml(svc, addDaysISO(endNow,20), addDaysISO(endNow,25)).html};
+        endFreezeEarly(svc, ra.freeze); out.afterEnd.back = svc.expiryDate===endNow && svc.freezes.length===1;
+        // starting just before the end and running past it: all frozen days are added
+        const rb = applyFreeze('fzc', addDaysISO(endNow,-2), addDaysISO(endNow,8));
+        out.across = {added: rb.freeze && rb.freeze.added, exp: svc.expiryDate, want: addDaysISO(endNow,10)};
         out.beforeStart = checkFreeze(svc, A(-40), A(-35)).ok;
         svc.freezes = []; svc.expiryDate = orig; svc.durationDays = 365; saveDB(DB); hideUndo();
         return out;
@@ -905,7 +912,10 @@ def run(b):
     ae = r["afterEarly"]
     check("unfreezing early keeps only the days really frozen", ae["frozenNow"] and not ae["nowAfter"] and ae["exp"] == ae["want"] and ae["end"] == ae["wantEnd"], ae)
     check("older freezes keep their old count (end day frozen too)", r["oldf"]["days"] == 11 and r["oldf"]["now"], r["oldf"])
-    check("prepaid can't be frozen; no freeze after the contract end or before its start", (not r["prepaid"]) and (not r["afterEnd"]) and (not r["beforeStart"]), [r["prepaid"], r["afterEnd"], r["beforeStart"]])
+    check("prepaid can't be frozen; nothing before the contract start", (not r["prepaid"]) and (not r["beforeStart"]), [r["prepaid"], r["beforeStart"]])
+    ae2 = r["afterEnd"]
+    check("after the minimum period: freeze allowed, end date stays the same (and says so)", ae2["ok"] and ae2["added"] == 0 and ae2["same"] and ae2["back"] and "Minimum period already done" in ae2["prev"], ae2)
+    check("a freeze starting inside the minimum period and running past it adds all its days", r["across"]["added"] == 10 and r["across"]["exp"] == r["across"]["want"], r["across"])
 
     # the Freeze SIM page (left menu), as staff use it
     pg.evaluate("fzReset(); goTo('freeze')"); pg.wait_for_timeout(200)
@@ -1004,11 +1014,12 @@ def run(b):
     check("profile freeze: birthday box only when missing; ARC number fills it; saved to profile", m1["shown"] and m1["dis"] and m2["dob"] == "2004-02-27" and "/ 040227 /" in m2["t"] and m4, [m1, m2, m4])
     check("undo of that freeze also takes the birthday back off", m3["dob"] == "" and m3["n"] == 0, m3)
     tiles = pg.evaluate("""()=>{ const s = activeSubscriptionFor('fzc'); s.company = '청춘'; s.svcCarrierType = 'SKT알뜰폰';
+        s.partnerCompany = 'SK'; s.monthlyFee = 0;
         const h = profileActivePlanHtml(s, getCustomer('fzc')); const d = document.createElement('div'); d.innerHTML = h;
         const p = {type:'prepaid', company:'freeT', svcCarrierType:'LGU알뜰폰', activationDate:todayISO(), expiryDate:addDaysISO(todayISO(),89), durationDays:90};
         const d2 = document.createElement('div'); d2.innerHTML = profileActivePlanHtml(p, getCustomer('fzp'));
         return {post:[...d.querySelectorAll('.pf-tile span')].map(x=>x.textContent), pre:[...d2.querySelectorAll('.pf-tile span')].map(x=>x.textContent)}; }""")
-    check("profile: postpaid tile shows the plan name (not the company); prepaid still shows the company", tiles["post"][:2] == ["5G EASY L", "SKT알뜰폰"] and "청춘" not in tiles["post"] and tiles["pre"][0] == "freeT", tiles)
+    check("profile: postpaid shows plan with price + partner company (not 청춘); prepaid still shows the company", tiles["post"][:3] == ["5G EASY L · ₩22,000", "SK", "SKT알뜰폰"] and "청춘" not in tiles["post"] and tiles["pre"][0] == "freeT", tiles)
     # freeze forms are editable print templates (KT M mobile / KT skylife), picked by partner company
     pg.evaluate("""()=>{ const s = activeSubscriptionFor('fzc'); s.partnerCompany = 'KTSKY'; s.freezes = []; s.expiryDate = addDaysISO(todayISO(),335); s.durationDays = 365;
         applyFreeze('fzc', addDaysISO(todayISO(),3), addDaysISO(todayISO(),20)); hideUndo(); fzReset(); goTo('freeze'); }""")
