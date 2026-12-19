@@ -929,8 +929,7 @@ function sheetCommitEdit(recordType, recordId, field, value){
   if(recordType==='service' && field==='paymentMethod') splitStore(rec.id, null);   // picked one method by hand → no longer split
   if(recordType==='service' && (field==='activationDate' || field==='durationDays')){
     if(rec.activationDate && rec.durationDays){
-      const d = new Date(rec.activationDate); d.setDate(d.getDate()+Number(rec.durationDays));
-      rec.expiryDate = d.toISOString().slice(0,10);
+      rec.expiryDate = expectedExpiryOf(rec); // start + length (+ days carried over from an early recharge)
     }
   }
   // prepaid's Final Price column is derived, not directly editable — editing either Price
@@ -1624,8 +1623,7 @@ function repairMismatchedPrepaidExpiry(db){
     if(s.type!=='prepaid') return;
     if(!s.activationDate || !isIsoDate(s.activationDate) || !s.durationDays || !s.expiryDate) return;
     if(s.freezes && s.freezes.length) return; // freezes legitimately shift expiry, don't touch
-    const d = new Date(s.activationDate); d.setDate(d.getDate()+Number(s.durationDays));
-    const correct = d.toISOString().slice(0,10);
+    const correct = expectedExpiryOf(s); // an early recharge carries its leftover days (carryDays)
     if(s.expiryDate !== correct){
       s.expiryDate = correct;
       changed++;

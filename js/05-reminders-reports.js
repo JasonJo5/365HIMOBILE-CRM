@@ -412,7 +412,7 @@ function fzUpdatePreview(){
   box.innerHTML = p.html;
   let dobOk = true;
   const hint = document.getElementById('fzDobHint');
-  if(hint){ const h = freezeDobHint(fzTab.dob); hint.innerHTML = h.html; dobOk = !!h.iso; }
+  if(hint){ const h = freezeDobHint(fzTab.dob); hint.innerHTML = h.html; dobOk = h.ok; }
   btn.disabled = !(p.ok && dobOk);
 }
 /* --- the page: list of freezes (search, filter chips, foldable sections) + "Freeze a SIM" pop-up --- */
@@ -544,8 +544,9 @@ function openFreezeNewModal(prefill){
       el.oninput = el.onchange = ()=>{ fzTab[{fzStart:'start', fzEnd:'end', fzDob:'dob'}[id]] = el.value; fzUpdatePreview(); }; });
     const save = ov.querySelector('#fzSave');
     if(save) save.onclick = ()=>{
-      const needDob = !isIsoDate((getCustomer(fzTab.custId)||{}).dob), dob = needDob ? freezeParseDob(fzTab.dob) : '';
-      if(needDob && !dob){ toast(zh?'请填写生日':'Please enter the birthday'); fzUpdatePreview(); return; }
+      const needDob = !isIsoDate((getCustomer(fzTab.custId)||{}).dob), raw = String(fzTab.dob||'').trim();
+      const dob = needDob && raw ? freezeParseDob(raw) : '';
+      if(needDob && raw && !dob){ toast(zh?'生日格式不对：6位数字 YYMMDD':'Birthday: type 6 digits YYMMDD'); fzUpdatePreview(); return; }
       const res = applyFreeze(fzTab.custId, fzTab.start, fzTab.end, {dob});
       if(!res.ok){ toast(res.error); fzUpdatePreview(); return; }
       fzTab.done = {custId: fzTab.custId, freeze: res.freeze};
@@ -948,7 +949,15 @@ function runPlanCheck(includeHistory){
       if(!a || !e){ add(c, svc, 'high', 'missing', `Missing ${!a?'start':''}${!a&&!e?' and ':''}${!e?'end':''} date${past}`); return; }
       if(e < a){ add(c, svc, 'high', 'order', `End date ${e} is before start date ${a}${past}`); return; }
       if(a > addDaysISO(today, 7)) add(c, svc, 'medium', 'future', `Start date ${a} is in the future${past}`);
-      const span = daysBetween(a, e);
+      // recharged early BEFORE Dec 2026: the leftover days of the previous plan were lost — offer to add them
+      if(isPre && svc.isActive && !carryDaysOf(svc)){
+        const prevRc = all.find(o=> o!==svc && o.type==='prepaid' && o.isActive===false && o.changeReason==='recharge' && o.endedAt===svc.activationDate && isIsoDate(o.expiryDate) && o.expiryDate > svc.activationDate);
+        if(prevRc){ const left = daysBetween(svc.activationDate, prevRc.expiryDate);
+          add(c, svc, 'medium', 'carry', `Recharged on ${svc.activationDate} while the previous plan still had ${left} day${left>1?'s':''} (ended ${prevRc.expiryDate}) — those days weren't added`,
+            [{kind:'carry', days:left, label:`Add the ${left} day${left>1?'s':''} (ends ${addDaysISO(e, left)})`}]); }
+      }
+      const carry = carryDaysOf(svc);          // early recharge: leftover days of the previous plan
+      const span = daysBetween(a, e) - carry;
       // 1) the stored length disagrees with what the plan name / price say
       if(isPre){
         const planDays = planTextDays(svc.plan);
@@ -960,14 +969,14 @@ function runPlanCheck(includeHistory){
         if(evidence.length){
           const target = nearestOf(PREPAID_STD_DAYS, planDays || priceDays);
           add(c, svc, 'high', 'length', `Stored as ${base} days (${a} → ${e}) but ${evidence.join(' and ')}${past}`,
-            [{kind:'length', days: target, label:`Make it ${target} days (ends ${addDaysISO(a, target+fz)})`}]);
+            [{kind:'length', days: target, label:`Make it ${target} days (ends ${addDaysISO(a, target+fz+carryDaysOf(svc))})`}]);
           return;
         }
       }
       // 2) start → end doesn't equal the stored length
       if(dur && span !== dur){
         add(c, svc, 'medium', 'span', `Start → end is ${span} days, but plan length is ${dur} days${fz?` (incl. ${fz} frozen)`:''}${past}`,
-          [{kind:'end', label:`Set end to ${addDaysISO(a, dur)} (keep ${dur} days)`},
+          [{kind:'end', label:`Set end to ${addDaysISO(a, dur+carry)} (keep ${dur} days${carry?` + ${carry} carried over`:''})`},
            {kind:'dur', days: span, label:`Set length to ${span} days (keep end ${e})`}]);
       }
       // 3) lengths that don't exist in the catalogue
@@ -1032,9 +1041,10 @@ function applyPlanCheckFix(r, f){
   const fz = frozenDaysOf(svc);
   const before = `${svc.durationDays} days, ${svc.activationDate} → ${svc.expiryDate}`;
   let durationDays = Number(svc.durationDays)||0, expiryDate = svc.expiryDate;
-  if(f.kind==='length'){ durationDays = f.days + fz; expiryDate = addDaysISO(svc.activationDate, durationDays); }
-  else if(f.kind==='end'){ expiryDate = addDaysISO(svc.activationDate, durationDays); }
+  if(f.kind==='length'){ durationDays = f.days + fz; expiryDate = addDaysISO(svc.activationDate, durationDays + carryDaysOf(svc)); }
+  else if(f.kind==='end'){ expiryDate = addDaysISO(svc.activationDate, durationDays + carryDaysOf(svc)); }
   else if(f.kind==='dur'){ durationDays = f.days; }
+  else if(f.kind==='carry'){ expiryDate = addDaysISO(svc.activationDate, durationDays + carryDaysOf(svc) + f.days); }
   const after = `${durationDays} days, ${svc.activationDate} → ${expiryDate}`;
   const zh = LANG==='zh';
   if(!confirm(zh ? `修改「${r.c.name}」的套餐：
@@ -1048,6 +1058,7 @@ Now:   ${before}
 After: ${after}
 
 Continue?`)) return;
+  if(f.kind==='carry') svc.carryDays = carryDaysOf(svc) + f.days; // recorded, so it stays right from now on
   svc.durationDays = durationDays;
   svc.expiryDate = expiryDate;
   // the plan name is left exactly as it was — only length and end date change

@@ -449,8 +449,7 @@ function saveCustomerFromForm(){
         simType: document.getElementById('p3_simType_group').dataset.selected || currentSvc.simType,
       });
       if(currentSvc.activationDate && durationDays){
-        const d = new Date(currentSvc.activationDate); d.setDate(d.getDate()+durationDays);
-        currentSvc.expiryDate = d.toISOString().slice(0,10);
+        currentSvc.expiryDate = expectedExpiryOf(currentSvc); // + days carried over from an early recharge
       }
     } else if(currentSvc && cust.subType==='postpaid'){
       const durationDays = Number(document.getElementById('pe_contractLength_group').dataset.selected)||currentSvc.durationDays;
@@ -799,6 +798,8 @@ function profileActivePlanHtml(s, c){
   const tiles = (first||s.svcCarrierType||len) ? `<div class="pf-tiles">${
       first + (s.svcCarrierType?tile('Carrier type', s.svcCarrierType):'') +
       (len?tile('Plan length', len[1], /^(m[123]|rc|ext)$/.test(len[0])?len[0]:''):'')}</div>` : '';
+  // early recharge: the days that were still left on the previous plan, added to this one
+  const carryNote = carryDaysOf(s) ? `<div class="pf-prev"><span class="pf-prev-k">${escapeHtml(LANG==='zh'?'结转天数':'Carried over')}</span><span class="pf-prev-v">${LANG==='zh'?`+${carryDaysOf(s)} 天（上一个套餐剩余）`:`+${carryDaysOf(s)} day${carryDaysOf(s)>1?'s':''} left on the previous plan`}</span></div>` : '';
   // Recharge customers: which plan they had before
   let prev = '';
   if(tiles && len && len[0]==='rc'){
@@ -828,7 +829,7 @@ function profileActivePlanHtml(s, c){
       </div>
     </div>
     ${profileFreezeBannerHtml(s, c)}
-    ${s.expiryDate ? `${tiles}${prev}<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;flex-wrap:wrap;">
+    ${s.expiryDate ? `${tiles}${prev}${carryNote}<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;flex-wrap:wrap;">
       <div>
         <div class="muted" style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;">${t('detail.planStarted')}</div>
         <div style="font-size:15px;font-weight:800;">${fmtDateHuman(s.activationDate)}</div>
@@ -1636,9 +1637,10 @@ function freezeParseDob(v){
 /* the little line under a birthday box: "→ Feb 27, 2005 · 21 yrs" or what's wrong */
 function freezeDobHint(raw){
   const zh = LANG==='zh', iso = freezeParseDob(raw);
-  if(iso) return {iso, html:`<span style="color:var(--green);">→ ${fmtDateHuman(iso)} · ${calcAge(iso)} ${zh?'岁':'yrs'}</span>`};
-  if(!String(raw||'').trim()) return {iso:'', html:`<span class="muted">${zh?'复制文字需要生日，会同时保存到客户资料':'Needed for the copy text — also saved to the profile'}</span>`};
-  return {iso:'', html:`<span style="color:var(--red);">${zh?'请输入6位数字 YYMMDD，例如 050227':'Type 6 digits YYMMDD, e.g. 050227'}</span>`};
+  if(iso) return {iso, ok:true, html:`<span style="color:var(--green);">→ ${fmtDateHuman(iso)} · ${calcAge(iso)} ${zh?'岁':'yrs'}</span>`};
+  // empty is fine: the birthday is optional (the freeze can be saved; add it later from the list)
+  if(!String(raw||'').trim()) return {iso:'', ok:true, html:`<span class="muted">${zh?'可不填 — 复制文字需要生日，以后也可以在列表里补上':'Optional — the copy text needs it; you can also add it later from the list'}</span>`};
+  return {iso:'', ok:false, html:`<span style="color:var(--red);">${zh?'请输入6位数字 YYMMDD，例如 050227（或留空）':'Type 6 digits YYMMDD, e.g. 050227 (or leave it empty)'}</span>`};
 }
 /* Saves a new freeze (after checking it). Returns the checkFreeze result plus {freeze, svc}.
    opts.dob: a birthday to save to the profile when it has none (typed in the freeze form). */
@@ -1948,7 +1950,7 @@ function updateFreezePreview(){
   const wrap = document.getElementById('fz_dobWrap');
   if(wrap && wrap.style.display!=='none'){
     const h = freezeDobHint(document.getElementById('fz_dob').value);
-    document.getElementById('fz_dobHint').innerHTML = h.html; dobOk = !!h.iso;
+    document.getElementById('fz_dobHint').innerHTML = h.html; dobOk = h.ok;
   }
   document.getElementById('freezeModalSave').disabled = !(p.ok && dobOk);
 }
@@ -1971,8 +1973,9 @@ document.getElementById('freezeModalSave').addEventListener('click', ()=>{
   const range = getFreezeModalDates();
   if(!range){ toast(LANG==='zh'?'请填写有效的日期/天数':'Please enter valid dates/days'); return; }
   const wrap = document.getElementById('fz_dobWrap');
-  const dob = wrap && wrap.style.display!=='none' ? freezeParseDob(document.getElementById('fz_dob').value) : '';
-  if(wrap && wrap.style.display!=='none' && !dob){ toast(LANG==='zh'?'请填写生日':'Please enter the birthday'); return; }
+  const dobRaw = wrap && wrap.style.display!=='none' ? document.getElementById('fz_dob').value.trim() : '';
+  const dob = dobRaw ? freezeParseDob(dobRaw) : '';
+  if(dobRaw && !dob){ toast(LANG==='zh'?'生日格式不对：6位数字 YYMMDD':'Birthday: type 6 digits YYMMDD'); return; }
   const res = applyFreeze(freezeCustomerId, range.startDate, range.endDate, {dob});
   if(!res.ok){ toast(res.error); return; }
   closeAllModals();
@@ -2247,6 +2250,7 @@ function openPrepaidAssignModal(customerId, mode){
   const plansForMode = ext ? PREPAID_PLANS.filter(p=>p.days===90) : (mode==='recharge' ? RECHARGE_PLAN : PREPAID_PLANS);
   renderPrepaidPlanTiles(String(plansForMode[0].days), 'pa_prepaidPlan_group', plansForMode);
   document.getElementById('pa_activationDate').value = todayISO();
+  updatePrepaidAssignEndNote();
   // carries over the same physical SIM by default (recharging usually means "keep using
   // what they have"), and the same company/carrier they were already on — staff can still
   // change either if this is actually a new SIM or a different deal
@@ -2272,7 +2276,29 @@ function updatePrepaidAssignPriceFromPlan(){
   renderTileRadioGroup('pa_company_group', companies, companies.includes(curCompany) ? curCompany : '');
   renderTileRadioGroup('pa_svcCarrierType_group', carriers, carriers.includes(curCarrier) ? curCarrier : '');
   updatePrepaidAssignFinalPricePreview();
+  updatePrepaidAssignEndNote();
 }
+/* Under the date in Recharge: the new end date — and, for an early recharge, that the days
+   left on the current plan are kept ("ends Dec 20 → new end Jan 19 = Dec 20 + 30 days"). */
+function updatePrepaidAssignEndNote(){
+  const inp = document.getElementById('pa_activationDate'); if(!inp) return;
+  let note = document.getElementById('pa_endNote');
+  if(!note){ note = document.createElement('div'); note.id = 'pa_endNote'; note.className = 'pa-end-note'; inp.parentElement.appendChild(note); }
+  const zh = LANG==='zh', ext = prepaidAssignMode==='extension';
+  const plans = ext ? PREPAID_PLANS.filter(p=>p.days===90) : (prepaidAssignMode==='recharge' ? RECHARGE_PLAN : PREPAID_PLANS);
+  const days = ext ? 90 : (Number(document.getElementById('pa_prepaidPlan_group').dataset.selected)||plans[0].days);
+  const start = inp.value || todayISO();
+  if(!isIsoDate(start)){ note.innerHTML = ''; return; }
+  const before = activeSubscriptionFor(prepaidAssignCustomerId);
+  const carry = prepaidAssignMode==='recharge' ? prepaidDaysLeftOn(before, start) : 0;
+  const end = addDaysISO(start, days + carry);
+  note.innerHTML = carry
+    ? (zh ? `当前套餐 ${fmtDateHuman(before.expiryDate)} 到期，还剩 ${carry} 天 → 新到期日 <b>${fmtDateHuman(end)}</b>（${fmtDateHuman(before.expiryDate)} + ${days} 天）`
+          : `Current plan ends ${fmtDateHuman(before.expiryDate)} (${carry} day${carry>1?'s':''} left) → new end <b>${fmtDateHuman(end)}</b> (${fmtDateHuman(before.expiryDate)} + ${days} days)`)
+    : (zh ? `新到期日 <b>${fmtDateHuman(end)}</b>` : `New end date <b>${fmtDateHuman(end)}</b>`);
+}
+document.getElementById('pa_activationDate').addEventListener('input', updatePrepaidAssignEndNote);
+document.getElementById('pa_activationDate').addEventListener('change', updatePrepaidAssignEndNote);
 function updatePrepaidAssignFinalPricePreview(){
   document.getElementById('pa_finalPricePreview').value = fmtWon(prepaidTotal('pa'));
 }
@@ -2294,7 +2320,9 @@ document.getElementById('savePrepaidAssignBtn').addEventListener('click', ()=>{
   const discount = Number(document.getElementById('pa_discount').value)||0;
   const finalPrice = prepaidTotal('pa'); // price − discount + card tax
   const planInfo = PREPAID_PLANS.find(p=>p.days===durationDays);
-  const d = new Date(activationDate); d.setDate(d.getDate()+durationDays);
+  // recharge before the current prepaid plan ends → the days left carry over (new end = old end + 30)
+  const carryDays = prepaidAssignMode==='recharge' ? prepaidDaysLeftOn(before, activationDate) : 0;
+  const expiryDate = addDaysISO(activationDate, durationDays + carryDays);
   const svcData = {
     customerId: prepaidAssignCustomerId, type:'prepaid',
     carrier: document.getElementById('pa_svcCarrierType_group').dataset.selected || cust.carrierType,
@@ -2302,7 +2330,7 @@ document.getElementById('savePrepaidAssignBtn').addEventListener('click', ()=>{
     // an extension keeps the same number and the same kind of SIM (eSIM stays eSIM)
     number: ext ? (before.number || cust.phone) : cust.phone, usimNumber: document.getElementById('pa_usimNumber').value.trim(),
     simType: ext ? (before.simType || 'physical') : 'physical', activationDate, durationDays,
-    expiryDate: d.toISOString().slice(0,10), status:'active',
+    expiryDate, ...(carryDays ? {carryDays} : {}), status:'active',
     price, discount, sellingPrice:finalPrice, received:finalPrice, cost:0,
     monthlyFee:0, firstMonthPayment:0, activationFee:0, simFee:0, paymentMethod: payMethodFromForm('pa'), commission:0, _rmb: rmbFromForm('pa'), _split: splitFromForm('pa'),
     notes:document.getElementById('pa_notes').value.trim(),

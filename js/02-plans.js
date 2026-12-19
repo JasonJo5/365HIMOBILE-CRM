@@ -112,6 +112,18 @@ function subscriptionHistoryFor(customerId){
 /* Ends whatever subscription is currently active for this customer (if any) and activates
    newServiceData as the new one. This is the single choke point for every "new subscription",
    "change to postpaid", and "change plan" action, so duplicates are structurally impossible. */
+/* Early recharge (Dec 2026): a prepaid customer who recharges BEFORE the current plan ends
+   doesn't lose the days left — the new plan's end = old end + its own days (old plan ends the
+   20th, recharged on the 18th → new end = 20th + 30). The sale still belongs to the payment day
+   (activationDate, which every report uses), durationDays stays the plan's own length (30 =
+   Recharge), and the leftover days are kept as carryDays. So: end = start + length + carryDays. */
+function carryDaysOf(svc){ return Math.max(0, Math.round(Number(svc && svc.carryDays)||0)); }
+function expectedExpiryOf(svc){ return addDaysISO(svc.activationDate, (Number(svc.durationDays)||0) + carryDaysOf(svc)); }
+/* days still left on `prev` (a prepaid plan) on `day` — what an early recharge carries over */
+function prepaidDaysLeftOn(prev, day){
+  if(!prev || prev.type!=='prepaid' || !isIsoDate(prev.expiryDate) || !isIsoDate(day)) return 0;
+  return Math.max(0, daysBetween(day, prev.expiryDate));
+}
 function setActiveSubscription(customerId, newServiceData, reason){
   DB.services.filter(s=>s.customerId===customerId && s.isActive).forEach(s=>{
     s.isActive = false;

@@ -2005,3 +2005,8 @@ html[data-theme="dark"] .pf-freeze.soon{background:rgba(124,58,237,.12);border-c
 .fzl-danger{color:var(--red)}
 .fzl-empty{display:flex;flex-direction:column;align-items:center;gap:12px;padding:40px 16px;border:1px dashed var(--border);border-radius:14px;color:var(--text-soft);font-size:14px}
 #fzNewOverlay .fz-new{padding-top:6px}
+
+.pa-end-note{font-size:12.5px;margin-top:6px;color:var(--green);line-height:1.5}
+
+/* a button that can't be pressed yet looks it */
+.btn:disabled,.btn[disabled]{opacity:.45;cursor:not-allowed;box-shadow:none;filter:saturate(.6)}

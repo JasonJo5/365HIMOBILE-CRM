@@ -1013,12 +1013,22 @@ def run(b):
     gooddob = pg.evaluate("({hint:document.getElementById('fzDobHint').textContent, dis:document.getElementById('fzSave').disabled})")
     pg.click("#fzSave"); pg.wait_for_timeout(200)
     saved = pg.evaluate("({dob:getCustomer('fzn').dob, t:(document.querySelector('.fz-done code')||{}).textContent||''})")
-    check("page: no birthday -> asks for it and blocks saving until it's valid", nodob["box"] and nodob["dis"] and baddob["dis"] and "6 digits" in baddob["hint"], [nodob, baddob])
+    check("pop-up: no birthday -> box shown, empty is allowed (optional), a wrong one blocks saving", nodob["box"] and (not nodob["dis"]) and baddob["dis"] and "6 digits" in baddob["hint"], [nodob, baddob])
     check("page: 050227 is read as Feb 27, 2005 and can be saved", (not gooddob["dis"]) and "Feb 27, 2005" in gooddob["hint"], gooddob)
     check("page: the birthday is saved to the profile and used in the copy text", saved["dob"] == "2005-02-27" and saved["t"].startswith("01033334444 / 050227 / 일시정지:"), saved)
+    # freezing WITHOUT a birthday works; the list then offers to add it
+    pg.click("[data-fzn-close]"); pg.wait_for_timeout(100)
+    pg.evaluate("hideUndo(); fzReset()"); pg.click("#fzNewBtn"); pg.wait_for_timeout(150)
+    pg.evaluate("DB.customers.push({id:'fzq', name:'NO DOB SAVE', phone:'010-2323-4545'}); DB.services.push({id:'fzqs', customerId:'fzq', type:'postpaid', isActive:true, plan:'PLAN A', activationDate:addDaysISO(todayISO(),-20), expiryDate:addDaysISO(todayISO(),225), durationDays:245}); saveDB(DB);")
+    pg.fill("#fzSearch", "2323"); pg.click("[data-fz-pick='fzq']"); pg.wait_for_timeout(100)
+    pg.fill("#fzStart", d["s"]); pg.fill("#fzEnd", d["e31"]); pg.wait_for_timeout(100)
+    pg.click("#fzSave"); pg.wait_for_timeout(200)
+    nd = pg.evaluate("({n:(activeSubscriptionFor('fzq').freezes||[]).length, t:(document.querySelector('#fzNewOverlay .fz-done code')||{}).textContent||''})")
+    pg.click("[data-fzn-close]"); pg.wait_for_timeout(100)
+    ndRow = pg.evaluate("!!document.querySelector(\"[data-fz-dob='fzq']\")")
+    check("freezing without a birthday is allowed; the list shows 'No birthday' to add it later", nd["n"] == 1 and nd["t"].startswith("01023234545 /  / 일시정지:") and ndRow, [nd, ndRow])
     # an older freeze without a birthday: add it from the list row
     pg.evaluate("hideUndo()")
-    pg.click("[data-fzn-close]"); pg.wait_for_timeout(100)
     pg.fill("[data-fz-dob='fzo']", "990812"); pg.click("[data-fz-dob-save='fzo']"); pg.wait_for_timeout(200)
     rowdob = pg.evaluate("({dob:getCustomer('fzo').dob, row:[...document.querySelectorAll('.fz-row')].map(r=>r.textContent).find(t=>t.includes('OLD FREEZE'))||''})")
     check("list: a freeze with no birthday can get one right from its row", rowdob["dob"] == "1999-08-12" and "/ 990812 /" in rowdob["row"], rowdob)
@@ -1033,7 +1043,7 @@ def run(b):
     pg.evaluate("openFreezeSimModal('fzc')"); pg.wait_for_timeout(100)
     m4 = pg.evaluate("getComputedStyle(document.getElementById('fz_dobWrap')).display==='none'")
     pg.evaluate("closeAllModals()")
-    check("profile freeze: birthday box only when missing; ARC number fills it; saved to profile", m1["shown"] and m1["dis"] and m2["dob"] == "2004-02-27" and "/ 040227 /" in m2["t"] and m4, [m1, m2, m4])
+    check("profile freeze: birthday box only when missing (optional); ARC number fills it; saved to profile", m1["shown"] and (not m1["dis"]) and m2["dob"] == "2004-02-27" and "/ 040227 /" in m2["t"] and m4, [m1, m2, m4])
     check("undo of that freeze also takes the birthday back off", m3["dob"] == "" and m3["n"] == 0, m3)
     tiles = pg.evaluate("""()=>{ const s = activeSubscriptionFor('fzc'); s.company = '청춘'; s.svcCarrierType = 'SKT알뜰폰';
         s.partnerCompany = 'SK'; s.monthlyFee = 0;
@@ -1077,6 +1087,48 @@ def run(b):
     check("an edit to the freeze template shows on the next freeze print", "HELLO TEMPLATE" in edited, edited[:80])
     check("a freeze template deleted on purpose doesn't come back after reload", gone == {"ktsky": False, "ktm": True}, gone)
     check("no script errors in Freeze SIM", not errs, errs[:3])
+    ctx.close()
+
+    print("Early recharge keeps the days left (ends 20th, recharge 18th -> 20th + 30)")
+    ctx, pg, errs = open_app(b, seed)
+    r = pg.evaluate("""()=>{
+        const T = todayISO(), A = n=> addDaysISO(T, n);
+        DB.customers.push({id:'rcx', name:'RECHARGE EARLY', phone:'010-4444-5555', dob:'2000-01-01', carrierType:'LGU알뜰폰'});
+        DB.services.push({id:'rcxs', customerId:'rcx', type:'prepaid', isActive:true, plan:'30일', activationDate:A(-28), durationDays:30, expiryDate:A(2), price:36000, sellingPrice:36000, company:'freeT', svcCarrierType:'LGU알뜰폰'});
+        DB.customers.push({id:'rcy', name:'RECHARGE LATE', phone:'010-6666-5555', dob:'2000-01-01', carrierType:'LGU알뜰폰'});
+        DB.services.push({id:'rcys', customerId:'rcy', type:'prepaid', isActive:true, plan:'30일', activationDate:A(-35), durationDays:30, expiryDate:A(-5), price:36000, sellingPrice:36000, company:'freeT', svcCarrierType:'LGU알뜰폰'});
+        saveDB(DB); return {T};
+    }""")
+    def recharge(cid):
+        pg.evaluate(f"openPrepaidAssignModal('{cid}', 'recharge')"); pg.wait_for_timeout(150)
+        note = pg.evaluate("(document.getElementById('pa_endNote')||{}).textContent||''")
+        pg.evaluate("document.querySelector('#pa_paymentMethod_group [data-value]')?.click()")
+        pg.click("#savePrepaidAssignBtn"); pg.wait_for_timeout(250)
+        svc = pg.evaluate(f"(()=>{{ const s = activeSubscriptionFor('{cid}'); return {{start:s.activationDate, end:s.expiryDate, dur:s.durationDays, carry:s.carryDays||0, want:addDaysISO(todayISO(),2+30), wantLate:addDaysISO(todayISO(),30)}}; }})()")
+        pg.evaluate("closeAllModals()")
+        return note, svc
+    n1, s1 = recharge('rcx')
+    n2, s2 = recharge('rcy')
+    check("recharge 2 days before the end: new end = old end + 30, sale stays on today", s1["start"] == r["T"] and s1["end"] == s1["want"] and s1["dur"] == 30 and s1["carry"] == 2, s1)
+    check("the recharge pop-up says the days left are kept and shows the new end", "2 days left" in n1 and "new end" in n1, n1)
+    check("recharge after the plan already ended: 30 days from today (nothing to carry)", s2["end"] == s2["wantLate"] and s2["carry"] == 0, s2)
+    pg.evaluate("repairMismatchedPrepaidExpiry(DB)")
+    kept = pg.evaluate("({end:activeSubscriptionFor('rcx').expiryDate, check: runPlanCheck(false).filter(x=>x.c.id==='rcx').map(x=>x.msg)})")
+    check("start-up repair and Plan check leave the carried-over end date alone", kept["end"] == s1["want"] and kept["check"] == [], kept)
+    pg.evaluate("openCustomerDetail('rcx')"); pg.wait_for_timeout(200)
+    prof = pg.evaluate("document.getElementById('detailBody').textContent")
+    pg.evaluate("closeAllModals()")
+    check("profile shows 'Carried over +2 days'", "Carried over" in prof and "+2 days" in prof, prof[:0])
+    # a recharge saved the OLD way (days lost) is found by Plan check and fixed with one click
+    old = pg.evaluate("""()=>{ const T=todayISO(), A=n=>addDaysISO(T,n);
+        DB.customers.push({id:'rco', name:'OLD RECHARGE', phone:'010-1010-2020', dob:'2000-01-01'});
+        DB.services.push({id:'rco1', customerId:'rco', type:'prepaid', isActive:false, changeReason:'recharge', endedAt:A(-3), plan:'30일', activationDate:A(-30), durationDays:30, expiryDate:A(0), price:36000});
+        DB.services.push({id:'rco2', customerId:'rco', type:'prepaid', isActive:true, plan:'30일', activationDate:A(-3), durationDays:30, expiryDate:A(27), price:36000});
+        saveDB(DB); const r = runPlanCheck(false).find(x=>x.c.id==='rco' && x.code==='carry'); return r ? {msg:r.msg, fix:r.fix[0]} : null; }""")
+    pg.evaluate("(()=>{ const r = runPlanCheck(false).find(x=>x.c.id==='rco' && x.code==='carry'); applyPlanCheckFix(r, r.fix[0]); })()")
+    fixed = pg.evaluate("({end:getService('rco2').expiryDate, want:addDaysISO(todayISO(),30), carry:getService('rco2').carryDays, again:runPlanCheck(false).some(x=>x.c.id==='rco')})")
+    check("Plan check finds an old early recharge that lost 3 days, and the fix adds them", old and "3 days" in old["msg"] and fixed["end"] == fixed["want"] and fixed["carry"] == 3 and not fixed["again"], [old, fixed])
+    check("no script errors in early recharge", not errs, errs[:3])
     ctx.close()
 
     print("Dates in Korea time (no day lost to UTC)")
