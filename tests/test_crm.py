@@ -1086,6 +1086,19 @@ def run(b):
     check("'Edit this template' opens the template editor for that freeze form", ed["open"] and "KT M mobile" in ed["name"] and ed["purpose"] == "freeze", ed)
     check("an edit to the freeze template shows on the next freeze print", "HELLO TEMPLATE" in edited, edited[:80])
     check("a freeze template deleted on purpose doesn't come back after reload", gone == {"ktsky": False, "ktm": True}, gone)
+    # carrier status: new freezes are "Not finished" until staff press "Finished"
+    pg.evaluate("closeAllModals(); document.querySelectorAll('.overlay').forEach(o=>o.classList.remove('show')); fzList={q:'',filter:'all'}; goTo('freeze'); hideUndo()"); pg.wait_for_timeout(150)
+    c0 = pg.evaluate("""()=>{ const f = activeSubscriptionFor('fzc').freezes[0]; return {done:freezeCarrierDone(f), pend: +document.querySelector('[data-fz-filter=pending] .v').textContent}; }""")
+    pg.click(".fz-row:has-text('FREEZE TEST') [data-fz-done$='|1']"); pg.wait_for_timeout(150)
+    c1 = pg.evaluate("""()=>{ const f = activeSubscriptionFor('fzc').freezes[0]; return {done:freezeCarrierDone(f), pend: +document.querySelector('[data-fz-filter=pending] .v').textContent,
+        on:(document.querySelector(".fz-row .fz-cs.on.done")||{}).textContent||''}; }""")
+    pg.click("[data-fz-filter='pending']"); pg.wait_for_timeout(100)
+    inPending = pg.evaluate("[...document.querySelectorAll('.fz-list .fz-row')].some(r=>r.textContent.includes('FREEZE TEST'))")
+    pg.click("[data-fz-filter='all']"); pg.wait_for_timeout(100)
+    pg.evaluate("(()=>{ const s = activeSubscriptionFor('fzc'), f = s.freezes[0]; editFreeze(s, f, f.startDate, addDaysISO(f.endDate,-1)); })()")
+    c2 = pg.evaluate("freezeCarrierDone(activeSubscriptionFor('fzc').freezes[0])")
+    check("new freeze starts 'Not finished'; pressing Finished marks it and the 'Not finished' count drops", (not c0["done"]) and c1["done"] and c1["pend"] == c0["pend"]-1 and "Finished" in c1["on"], [c0, c1])
+    check("the 'Not finished' filter hides finished freezes; changing the dates sets it back to not finished", (not inPending) and c2 is False, [inPending, c2])
     check("no script errors in Freeze SIM", not errs, errs[:3])
     ctx.close()
 

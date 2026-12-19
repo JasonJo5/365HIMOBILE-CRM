@@ -1651,7 +1651,8 @@ function applyFreeze(customerId, start, end, opts){
   const snap = undoSnapshot([customerId]);
   const cust = getCustomer(customerId);
   if(cust && opts && isIsoDate(opts.dob) && !isIsoDate(cust.dob)) cust.dob = opts.dob; // undo also takes it back off
-  const freeze = {id: uid('fz'), startDate: start, endDate: end, excl: true, added: chk.added, createdAt: todayISO()};
+  // carrierDone: false until the carrier confirms the freeze is done (staff press "Finished")
+  const freeze = {id: uid('fz'), startDate: start, endDate: end, excl: true, added: chk.added, carrierDone: false, createdAt: todayISO()};
   svc.freezes = (svc.freezes||[]).concat([freeze]);
   // frozen days inside the minimum period don't count → end date and length both move back
   if(isIsoDate(svc.expiryDate)) svc.expiryDate = addDaysISO(svc.expiryDate, chk.added);
@@ -1666,6 +1667,7 @@ function editFreeze(svc, freeze, start, end){
   if(!chk.ok) return chk;
   const snap = undoSnapshot([svc.customerId]);
   const diff = chk.added - freezeAdded(freeze);
+  if(freeze.startDate!==start || freeze.endDate!==end) freeze.carrierDone = false; // new dates → send to the carrier again
   freeze.startDate = start; freeze.endDate = end; freeze.excl = true; freeze.added = chk.added;
   if(isIsoDate(svc.expiryDate)) svc.expiryDate = addDaysISO(svc.expiryDate, diff);
   svc.durationDays = Math.max(0, (Number(svc.durationDays)||0) + diff);
@@ -1803,6 +1805,10 @@ function wireFreezeButtons(root, after){
   root.querySelectorAll('[data-fz-copy]').forEach(b=> b.onclick = e=>{ e.stopPropagation(); copyTextToClipboard(b.getAttribute('data-fz-copy')); });
   root.querySelectorAll('[data-fz-edit]').forEach(b=> b.onclick = e=>{
     e.stopPropagation(); const [sid, key] = b.getAttribute('data-fz-edit').split('|'); openFreezeEditModal(sid, key, after); });
+  root.querySelectorAll('[data-fz-done]').forEach(b=> b.onclick = e=>{
+    e.stopPropagation(); const [sid, key, v] = b.getAttribute('data-fz-done').split('|');
+    const s = DB.services.find(x=> x.id===sid);
+    if(setFreezeCarrierDone(s, findFreeze(s, key), v==='1')){ if(after) after(); renderNav(); } });
   root.querySelectorAll('[data-fz-print]').forEach(b=> b.onclick = e=>{
     e.stopPropagation(); const [sid, key] = b.getAttribute('data-fz-print').split('|'); openFreezeFormModal(sid, key); });
   root.querySelectorAll('[data-fz-end]').forEach(b=> b.onclick = e=>{
@@ -1819,6 +1825,27 @@ function wireFreezeButtons(root, after){
     if(after) after();
   });
   root.querySelectorAll('[data-fz-dob]').forEach(inp=> inp.onkeydown = e=>{ if(e.key==='Enter'){ const b = root.querySelector(`[data-fz-dob-save="${inp.getAttribute('data-fz-dob')}"]`); if(b) b.click(); } });
+}
+/* Carrier status: a freeze written in the CRM isn't approved yet. "Not finished" until the
+   carrier says it's done, then staff press "Finished" (and can switch back). Freezes saved
+   before this existed count as not finished. */
+function freezeCarrierDone(f){ return !!(f && f.carrierDone); }
+function freezeCarrierSwitchHtml(key, f){
+  const zh = LANG==='zh', done = freezeCarrierDone(f);
+  return `<div class="fz-carrier" role="group" title="${zh?'通信社处理完后点「已完成」':'Press Finished when the carrier says it\'s done'}">
+    <span class="fz-carrier-k">${zh?'通信社':'Carrier'}</span>
+    <button type="button" class="fz-cs${done?'':' on pending'}" data-fz-done="${key}|0">${zh?'未完成':'Not finished'}</button>
+    <button type="button" class="fz-cs${done?' on done':''}" data-fz-done="${key}|1">✓ ${zh?'已完成':'Finished'}</button>
+  </div>`;
+}
+function setFreezeCarrierDone(svc, f, done){
+  if(!svc || !f || freezeCarrierDone(f)===!!done) return false;
+  const snap = undoSnapshot([svc.customerId]);
+  f.carrierDone = !!done;
+  saveDB(DB);
+  const c = getCustomer(svc.customerId) || {}, zh = LANG==='zh';
+  offerUndo((done ? (zh?'通信社已完成 — ':'Carrier finished — ') : (zh?'改为未完成 — ':'Marked not finished — ')) + (c.name||''), snap);
+  return true;
 }
 /* small "No birthday — [050227] Save" box used where the copy text needs one */
 function freezeDobFixHtml(c){
@@ -1845,6 +1872,7 @@ function profileFreezeBannerHtml(s, c){
       <button class="btn btn-sm btn-ghost" data-fz-edit="${key}">${zh?'修改':'Edit'}</button>
       <button class="btn btn-sm btn-ghost" data-fz-end="${key}">${now ? (zh?'解除暂停':'Unfreeze now') : (zh?'取消暂停':'Cancel freeze')}</button>
       ${freezeDobFixHtml(c)}
+      ${freezeCarrierSwitchHtml(key, f)}
     </div>
   </div>`;
 }

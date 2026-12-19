@@ -2010,3 +2010,14 @@ html[data-theme="dark"] .pf-freeze.soon{background:rgba(124,58,237,.12);border-c
 
 /* a button that can't be pressed yet looks it */
 .btn:disabled,.btn[disabled]{opacity:.45;cursor:not-allowed;box-shadow:none;filter:saturate(.6)}
+
+/* carrier status switch on each freeze: Not finished | ✓ Finished */
+.fz-carrier{display:inline-flex;align-items:center;gap:0;margin-left:auto;border:1px solid var(--border);border-radius:999px;padding:2px;background:var(--card)}
+.fz-carrier-k{font-size:11.5px;font-weight:700;color:var(--text-soft);padding:0 8px 0 8px}
+.fz-cs{border:0;background:none;font:inherit;font-size:12.5px;font-weight:700;padding:4px 12px;border-radius:999px;color:var(--text-soft);cursor:pointer}
+.fz-cs:hover{color:var(--text)}
+.fz-cs.on.pending{background:#FEF3C7;color:#B45309}
+.fz-cs.on.done{background:var(--green-light);color:var(--green)}
+html[data-theme="dark"] .fz-cs.on.pending{background:rgba(217,119,6,.2);color:#FCD34D}
+.fzl-stat-pending .v{color:#D97706}
+.pf-freeze .fz-carrier{margin-left:auto}

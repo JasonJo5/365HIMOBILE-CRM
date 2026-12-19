@@ -333,7 +333,7 @@ function freezeListAll(){
   return out;
 }
 /* left-menu badge: frozen SIMs whose freeze ends within 3 days */
-function freezeEndingSoonCount(){ const T = todayISO(); return freezeListAll().filter(x=> x.state==='now' && daysBetween(T, freezeLastDay(x.f))<3).length; }
+function freezeEndingSoonCount(){ const T = todayISO(); return freezeListAll().filter(x=> (x.state==='now' && daysBetween(T, freezeLastDay(x.f))<3) || (x.state!=='ended' && !freezeCarrierDone(x.f))).length; } // badge: ending within 3 days, or carrier not finished yet
 function fzSearchMatches(q){
   q = String(q||'').trim(); if(!q) return [];
   const ql = q.toLowerCase(), qd = q.replace(/\D/g,'');
@@ -454,14 +454,15 @@ function fzRowHtml({c, s, f, state}){
       <div class="fz-copy fz-copy-sm"><code>${escapeHtml(text)}</code></div>
       <span class="muted">${zh?'合约到期':'Contract end'} ${fmtDateHuman(s.expiryDate)}</span>
       ${freezeDobFixHtml(c)}
+      ${freezeCarrierSwitchHtml(key, f)}
     </div>
   </div>`;
 }
 function fzListHtml(){
   const zh = LANG==='zh', all = freezeListAll(), fold = fzFoldState();
-  const shown = all.filter(x=> fzMatchesQuery(x, fzList.q));
+  const shown = all.filter(x=> fzMatchesQuery(x, fzList.q) && (fzList.filter!=='pending' || !freezeCarrierDone(x.f)));
   const groups = [['now', zh?'暂停中':'Frozen now'], ['upcoming', zh?'即将开始':'Starting soon'], ['ended', zh?'最近结束（30天内）':'Ended (last 30 days)']]
-    .filter(([st])=> fzList.filter==='all' || fzList.filter===st);
+    .filter(([st])=> fzList.filter==='all' || fzList.filter==='pending' || fzList.filter===st);
   let html = '';
   groups.forEach(([st, title])=>{
     const items = shown.filter(x=> x.state===st).sort((a,b)=> st==='ended' ? b.f.endDate.localeCompare(a.f.endDate) : (st==='now' ? a.f.endDate.localeCompare(b.f.endDate) : a.f.startDate.localeCompare(b.f.startDate)));
@@ -480,7 +481,8 @@ function renderFreezeList(){
   const box = document.getElementById('fzListBox'); if(!box) return;
   const zh = LANG==='zh', all = freezeListAll();
   const cnt = st=> all.filter(x=> x.state===st).length;
-  document.getElementById('fzStats').innerHTML = [['all', zh?'全部':'All', all.length], ['now', zh?'暂停中':'Frozen now', cnt('now')], ['upcoming', zh?'即将开始':'Starting soon', cnt('upcoming')], ['ended', zh?'最近结束':'Ended (30 days)', cnt('ended')]]
+  const pending = all.filter(x=> x.state!=='ended' && !freezeCarrierDone(x.f)).length;
+  document.getElementById('fzStats').innerHTML = [['all', zh?'全部':'All', all.length], ['pending', zh?'通信社未完成':'Not finished', pending], ['now', zh?'暂停中':'Frozen now', cnt('now')], ['upcoming', zh?'即将开始':'Starting soon', cnt('upcoming')], ['ended', zh?'最近结束':'Ended (30 days)', cnt('ended')]]
     .map(([k, l, n])=> `<button type="button" class="fzl-stat fzl-stat-${k}${fzList.filter===k?' on':''}" data-fz-filter="${k}"><span class="v">${n}</span><span class="l">${l}</span></button>`).join('');
   box.innerHTML = fzListHtml();
   const body = document.getElementById('freezePageBody');
