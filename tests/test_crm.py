@@ -1099,6 +1099,14 @@ def run(b):
     c2 = pg.evaluate("freezeCarrierDone(activeSubscriptionFor('fzc').freezes[0])")
     check("new freeze starts 'Not finished'; pressing Finished marks it and the 'Not finished' count drops", (not c0["done"]) and c1["done"] and c1["pend"] == c0["pend"]-1 and "Finished" in c1["on"], [c0, c1])
     check("the 'Not finished' filter hides finished freezes; changing the dates sets it back to not finished", (not inPending) and c2 is False, [inPending, c2])
+    # a freeze that's already on can be cancelled completely (end date back to before)
+    pg.evaluate("""()=>{ const s = activeSubscriptionFor('fzc'); s.freezes = []; s.expiryDate = addDaysISO(todayISO(),335); s.durationDays = 365;
+        applyFreeze('fzc', addDaysISO(todayISO(),-5), addDaysISO(todayISO(),10)); hideUndo(); fzList={q:'',filter:'all'}; goTo('freeze'); }""")
+    pg.wait_for_timeout(150)
+    pg.click(".fz-row:has-text('FREEZE TEST') [data-fz-cancel]"); pg.wait_for_timeout(100)
+    pg.fill("#ncInput", "freeze test"); pg.click("#ncOk"); pg.wait_for_timeout(200)
+    cx = pg.evaluate("({n:(activeSubscriptionFor('fzc').freezes||[]).length, exp:activeSubscriptionFor('fzc').expiryDate, want:addDaysISO(todayISO(),335), dur:activeSubscriptionFor('fzc').durationDays})")
+    check("a freeze that's on now has Cancel: removed as if it never happened (end date back)", cx["n"] == 0 and cx["exp"] == cx["want"] and cx["dur"] == 365, cx)
     check("no script errors in Freeze SIM", not errs, errs[:3])
     ctx.close()
 

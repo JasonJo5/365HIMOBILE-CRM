@@ -2026,7 +2026,7 @@ html[data-theme="dark"] .fz-cs.on.pending{background:rgba(217,119,6,.2);color:#F
    Default: each freeze = 2 lines (copy text under the name), every column lined up.
    Very wide screens: one line with its own Copy text column. */
 .fzt-card{background:var(--card);border:1px solid var(--border);border-radius:14px;overflow:hidden}
-.fzt-head,.fzt-row{display:grid;grid-template-columns:minmax(200px,1.2fr) minmax(230px,1.1fr) 116px 206px 252px;column-gap:16px;align-items:center;padding:0 18px}
+.fzt-head,.fzt-row{display:grid;grid-template-columns:minmax(200px,1.2fr) minmax(230px,1.1fr) 116px 206px 322px;column-gap:16px;align-items:center;padding:0 18px}
 .fzt-head > div:nth-child(5){display:none}
 .fzt-head > div:nth-child(6){text-align:left}
 .fzt-head{height:38px;font-size:11.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--text-soft);background:var(--bg);border-bottom:1px solid var(--border)}
@@ -2061,9 +2061,9 @@ html[data-theme="dark"] .fz-cs.on.pending{background:rgba(217,119,6,.2);color:#F
 .fzt-row .pill.fzl-ended{background:var(--gray-light);color:var(--text-soft)}
 .fzt-ended .fzt-who,.fzt-ended .fzt-2l{opacity:.7}
 .fzt-row .fz-nodob{padding:2px 4px 2px 10px}
-@media (min-width:1840px){
+@media (min-width:1900px){
   /* one line per freeze: the copy text gets a fixed width that fits it whole */
-  .fzt-head,.fzt-row{grid-template-columns:minmax(190px,1fr) 222px 112px 200px 412px 250px}
+  .fzt-head,.fzt-row{grid-template-columns:minmax(180px,1fr) 230px 108px 196px 400px 322px}
   .fzt-head > div:nth-child(5){display:block}
   .fzt-copy{grid-column:auto;grid-row:auto;padding-left:0}
 }

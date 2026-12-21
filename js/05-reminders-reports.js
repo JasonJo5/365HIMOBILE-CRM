@@ -435,7 +435,8 @@ function fzRowHtml({c, s, f, state}){
   else if(state==='upcoming'){ const n = daysBetween(today, f.startDate);
     pill = `<span class="pill pill-purple">${n===0 ? (zh?'今天开始':'starts today') : (zh?`${n} 天后开始`:`in ${n} day${n>1?'s':''}`)}</span>`; }
   else pill = `<span class="pill fzl-ended">${zh?'已结束':'ended'}</span>`;
-  const endBtn = state==='now' ? `<button class="btn btn-sm btn-ghost fzl-danger" data-fz-end="${key}">${zh?'解除暂停':'Unfreeze'}</button>`
+  // on now: Unfreeze (ends today, keeps the days used) or Cancel (as if it never happened)
+  const endBtn = state==='now' ? `<button class="btn btn-sm btn-ghost fzl-danger" data-fz-end="${key}" title="${zh?'从今天起恢复使用，保留已暂停的天数':'Works again from today; the days already frozen stay'}">${zh?'解除':'Unfreeze'}</button><button class="btn btn-sm btn-ghost fzl-danger" data-fz-cancel="${key}" title="${zh?'完全删除这个暂停，到期日改回原来的':'Remove it completely; the contract end goes back'}">${zh?'取消':'Cancel'}</button>`
     : state==='upcoming' ? `<button class="btn btn-sm btn-ghost fzl-danger" data-fz-end="${key}">${zh?'取消':'Cancel'}</button>` : '';
   const editBtn = state!=='ended' ? `<button class="btn btn-sm btn-ghost" data-fz-edit="${key}">${zh?'修改':'Edit'}</button>` : '';
   const copyIc = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>`;

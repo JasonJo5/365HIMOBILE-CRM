@@ -1764,6 +1764,31 @@ function cancelOrUnfreeze(svc, freeze, after){
     renderNav();
   });
 }
+/* Cancel a freeze completely — also one that's already on (e.g. the carrier said no): it's
+   removed as if it never happened and the contract end goes back to what it was. */
+function cancelFreezeEntirely(svc, freeze, after){
+  if(!svc || !freeze) return;
+  const zh = LANG==='zh', c = getCustomer(svc.customerId) || {};
+  const range = `${fmtDateHuman(freeze.startDate)} → ${fmtDateHuman(freeze.endDate)}`;
+  const back = isIsoDate(svc.expiryDate) ? addDaysISO(svc.expiryDate, -freezeAdded(freeze)) : '';
+  confirmByName(c, {
+    title: zh ? '取消暂停' : 'Cancel freeze',
+    messageHtml: zh ? `完全删除 ${escapeHtml(c.name)} 的暂停（${range}），就像没有暂停过一样。${back?`合约到期日改回 ${fmtDateHuman(back)}。`:''}`
+                    : `Remove ${escapeHtml(c.name)}'s freeze (${range}) completely, as if it never happened.${back?` The contract end goes back to ${fmtDateHuman(back)}.`:''}`,
+    button: zh ? '取消暂停' : 'Cancel freeze',
+  }, ()=>{
+    const snap = undoSnapshot([svc.customerId]);
+    const add = freezeAdded(freeze);
+    svc.freezes = (svc.freezes||[]).filter(f=> f!==freeze);
+    if(isIsoDate(svc.expiryDate)) svc.expiryDate = addDaysISO(svc.expiryDate, -add);
+    svc.durationDays = Math.max(0, (Number(svc.durationDays)||0) - add);
+    saveDB(DB);
+    offerUndo((zh?'已取消暂停 — ':'Freeze cancelled — ') + (c.name||''), snap);
+    toast(zh?'已取消暂停':'Freeze cancelled');
+    if(after) after();
+    renderNav();
+  });
+}
 /* ---- edit a freeze's dates (pop-up) ---- */
 function openFreezeEditModal(svcId, key, after){
   const zh = LANG==='zh';
@@ -1811,6 +1836,9 @@ function wireFreezeButtons(root, after){
     if(setFreezeCarrierDone(s, findFreeze(s, key), v==='1')){ if(after) after(); renderNav(); } });
   root.querySelectorAll('[data-fz-print]').forEach(b=> b.onclick = e=>{
     e.stopPropagation(); const [sid, key] = b.getAttribute('data-fz-print').split('|'); openFreezeFormModal(sid, key); });
+  root.querySelectorAll('[data-fz-cancel]').forEach(b=> b.onclick = e=>{
+    e.stopPropagation(); const [sid, key] = b.getAttribute('data-fz-cancel').split('|');
+    const s = DB.services.find(x=> x.id===sid); cancelFreezeEntirely(s, findFreeze(s, key), after); });
   root.querySelectorAll('[data-fz-end]').forEach(b=> b.onclick = e=>{
     e.stopPropagation(); const [sid, key] = b.getAttribute('data-fz-end').split('|');
     const s = DB.services.find(x=> x.id===sid); cancelOrUnfreeze(s, findFreeze(s, key), after); });
@@ -1871,6 +1899,7 @@ function profileFreezeBannerHtml(s, c){
       <button class="btn btn-sm btn-ghost" data-fz-print="${key}"><span class="ff-ic">${remSvg('print')}</span> ${zh?'打印表格':'Print form'}</button>
       <button class="btn btn-sm btn-ghost" data-fz-edit="${key}">${zh?'修改':'Edit'}</button>
       <button class="btn btn-sm btn-ghost" data-fz-end="${key}">${now ? (zh?'解除暂停':'Unfreeze now') : (zh?'取消暂停':'Cancel freeze')}</button>
+      ${now ? `<button class="btn btn-sm btn-ghost" data-fz-cancel="${key}">${zh?'取消暂停':'Cancel freeze'}</button>` : ''}
       ${freezeDobFixHtml(c)}
       ${freezeCarrierSwitchHtml(key, f)}
     </div>
