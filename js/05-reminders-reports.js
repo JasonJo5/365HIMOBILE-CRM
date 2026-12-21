@@ -429,32 +429,29 @@ function fzMatchesQuery(x, q){
 function fzRowHtml({c, s, f, state}){
   const zh = LANG==='zh', today = todayISO();
   const text = freezeCopyText(c, f), key = `${s.id}|${freezeKey(f)}`;
-  let pill, accent;
-  if(state==='now'){ const n = daysBetween(today, freezeLastDay(f)) + 1; accent = n<=3 ? '#EA580C' : '#2563EB';
+  let pill;
+  if(state==='now'){ const n = daysBetween(today, freezeLastDay(f)) + 1;
     pill = `<span class="pill ${n<=3?'pill-orange':'pill-blue'}">${zh?`还剩 ${n} 天`:`${n} day${n>1?'s':''} left`}</span>`; }
-  else if(state==='upcoming'){ const n = daysBetween(today, f.startDate); accent = '#7C3AED';
-    pill = `<span class="pill pill-purple">${zh?`${n} 天后开始`:`starts in ${n} day${n>1?'s':''}`}</span>`; }
-  else { accent = '#94A3B8'; pill = `<span class="pill fzl-ended">${zh?'已结束':'ended'}</span>`; }
+  else if(state==='upcoming'){ const n = daysBetween(today, f.startDate);
+    pill = `<span class="pill pill-purple">${n===0 ? (zh?'今天开始':'starts today') : (zh?`${n} 天后开始`:`in ${n} day${n>1?'s':''}`)}</span>`; }
+  else pill = `<span class="pill fzl-ended">${zh?'已结束':'ended'}</span>`;
   const endBtn = state==='now' ? `<button class="btn btn-sm btn-ghost fzl-danger" data-fz-end="${key}">${zh?'解除暂停':'Unfreeze'}</button>`
     : state==='upcoming' ? `<button class="btn btn-sm btn-ghost fzl-danger" data-fz-end="${key}">${zh?'取消':'Cancel'}</button>` : '';
   const editBtn = state!=='ended' ? `<button class="btn btn-sm btn-ghost" data-fz-edit="${key}">${zh?'修改':'Edit'}</button>` : '';
-  return `<div class="fz-row fzl-row" style="--accent:${accent};">
-    <div class="fzl-line1">
-      <div class="fzl-who"><span class="avatar">${initials(c.name)}</span>
-        <div class="fzl-who-t"><b data-open-customer="${c.id}">${escapeHtml(c.name||'')}</b><span class="muted">${escapeHtml(c.phone||'')}${s.plan?` · ${escapeHtml(s.plan)}`:''}</span></div></div>
-      <div class="fzl-when"><b>${fmtDateHuman(f.startDate)} → ${fmtDateHuman(f.endDate)}</b><span class="muted">${freezeLenText(freezeDays(f))}</span></div>
-      <div class="fzl-status">${pill}</div>
-      <div class="fzl-act">
-        <button class="btn btn-sm btn-ghost" data-fz-copy="${escapeHtml(text)}">${zh?'复制':'Copy'}</button>
-        <button class="btn btn-sm btn-ghost" data-fz-print="${key}"><span class="ff-ic">${remSvg('print')}</span> ${zh?'打印':'Print'}</button>
-        ${editBtn}${endBtn}
-      </div>
-    </div>
-    <div class="fzl-line2">
-      <div class="fz-copy fz-copy-sm"><code>${escapeHtml(text)}</code></div>
-      <span class="muted">${zh?'合约到期':'Contract end'} ${fmtDateHuman(s.expiryDate)}</span>
+  const copyIc = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>`;
+  return `<div class="fz-row fzt-row fzt-${state}">
+    <div class="fzt-cell fzt-who"><span class="avatar">${initials(c.name)}</span>
+      <div class="fzt-2l"><b class="fzt-name" data-open-customer="${c.id}" title="${escapeHtml(c.name||'')}">${escapeHtml(c.name||'')}</b><span class="muted">${escapeHtml(c.phone||'')}${s.plan?` · ${escapeHtml(s.plan)}`:''}</span></div></div>
+    <div class="fzt-cell fzt-2l"><b>${fmtDateHuman(f.startDate)} → ${fmtDateHuman(f.endDate)}</b><span class="muted">${freezeDays(f)} ${zh?'天':(freezeDays(f)===1?'day':'days')} · ${zh?'合约到期':'contract ends'} ${fmtDateHuman(s.expiryDate)}</span></div>
+    <div class="fzt-cell">${pill}</div>
+    <div class="fzt-cell">${freezeCarrierSwitchHtml(key, f)}</div>
+    <div class="fzt-cell fzt-copy">
+      <button type="button" class="fzt-code" data-fz-copy="${escapeHtml(text)}" title="${zh?'点击复制':'Click to copy'}"><code>${escapeHtml(text)}</code><span class="fzt-copy-ic">${copyIc}</span></button>
       ${freezeDobFixHtml(c)}
-      ${freezeCarrierSwitchHtml(key, f)}
+    </div>
+    <div class="fzt-cell fzt-act">
+      <button class="btn btn-sm btn-ghost" data-fz-print="${key}"><span class="ff-ic">${remSvg('print')}</span> ${zh?'打印':'Print'}</button>
+      ${editBtn}${endBtn}
     </div>
   </div>`;
 }
@@ -468,11 +465,14 @@ function fzListHtml(){
     const items = shown.filter(x=> x.state===st).sort((a,b)=> st==='ended' ? b.f.endDate.localeCompare(a.f.endDate) : (st==='now' ? a.f.endDate.localeCompare(b.f.endDate) : a.f.startDate.localeCompare(b.f.startDate)));
     if(!items.length) return;
     const folded = !!fold[st] && !fzList.q.trim(); // a search always opens the sections
-    html += `<div class="fzl-group${folded?' folded':''}">
-      <button type="button" class="fzl-group-h" data-fz-fold="${st}"><span class="fzl-caret">▾</span>${title}<span class="n">${items.length}</span></button>
+    html += `<div class="fzl-group fzt-group fzt-g-${st}${folded?' folded':''}">
+      <button type="button" class="fzl-group-h" data-fz-fold="${st}"><span class="fzl-caret">▾</span><span class="fzt-dot"></span>${title}<span class="n">${items.length}</span></button>
       <div class="fzl-rows">${items.map(fzRowHtml).join('')}</div></div>`;
   });
-  if(html) return html;
+  if(html){
+    const head = `<div class="fzt-head"><div>${zh?'客户':'Customer'}</div><div>${zh?'暂停日期':'Freeze dates'}</div><div>${zh?'状态':'Status'}</div><div>${zh?'通信社':'Carrier'}</div><div>${zh?'复制文字':'Copy text'}</div><div class="fzt-act">${zh?'操作':'Actions'}</div></div>`;
+    return `<div class="fzt-card">${head}${html}</div>`;
+  }
   if(fzList.q.trim()) return `<div class="fzl-empty">${zh?`没有找到「${escapeHtml(fzList.q)}」的暂停记录`:`No frozen SIM matches "${escapeHtml(fzList.q)}"`}
     <button class="btn btn-primary btn-sm" data-fz-new-q="1">＋ ${zh?`为「${escapeHtml(fzList.q)}」暂停 SIM`:`Freeze a SIM for "${escapeHtml(fzList.q)}"`}</button></div>`;
   return `<div class="fzl-empty">${zh?'目前没有暂停的 SIM':'No frozen SIMs right now'}<button class="btn btn-primary btn-sm" data-fz-new-q="">＋ ${zh?'暂停 SIM':'Freeze a SIM'}</button></div>`;
