@@ -446,7 +446,7 @@ function fzRowHtml({c, s, f, state}){
     <div class="fzt-cell">${pill}</div>
     <div class="fzt-cell">${freezeCarrierSwitchHtml(key, f)}</div>
     <div class="fzt-cell fzt-copy">
-      <button type="button" class="fzt-code" data-fz-copy="${escapeHtml(text)}" title="${zh?'点击复制':'Click to copy'}"><code>${escapeHtml(text)}</code><span class="fzt-copy-ic">${copyIc}</span></button>
+      <button type="button" class="fzt-code" data-fz-copy="${escapeHtml(text)}" title="${escapeHtml(text)} — ${zh?'点击复制':'click to copy'}"><code>${escapeHtml(text)}</code><span class="fzt-copy-ic">${copyIc}</span></button>
       ${freezeDobFixHtml(c)}
     </div>
     <div class="fzt-cell fzt-act">
