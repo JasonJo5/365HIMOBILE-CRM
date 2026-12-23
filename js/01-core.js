@@ -259,8 +259,8 @@ Object.assign(I18N.en, {
 });
 Object.assign(I18N.en, {'tpl.purpose.freeze':'Freeze SIM form', 'tpl.section.freeze':'Freeze SIM forms', 'tpl.section.freezeDesc':'Printed from Freeze SIM (Print form). The form whose Carrier matches the plan\'s partner company (KTM, KTSKY…) is picked first. Freeze fields: freeze dates, today\'s year / month / day, phone with dashes.'});
 Object.assign(I18N.zh, {'tpl.purpose.freeze':'暂停 SIM 表格', 'tpl.section.freeze':'暂停 SIM 表格', 'tpl.section.freezeDesc':'在「暂停 SIM」里点「打印表格」时使用。通信社一栏与套餐合作公司（KTM、KTSKY…）相同的表格会自动选中。可用字段：暂停日期、今天的年/月/日、带横线的电话号码。'});
-Object.assign(I18N.en, {'nav.plans':'Plans', 'sub.plans':'Postpaid plans and prices — add new plans here; they appear wherever a postpaid plan is chosen'});
-Object.assign(I18N.zh, {'nav.plans':'套餐', 'sub.plans':'后付卡套餐和价格 — 在这里添加新套餐，选择后付卡套餐的地方都会出现'});
+Object.assign(I18N.en, {'nav.plans':'Plans', 'sub.plans':'Postpaid and prepaid plans and prices — add, change or hide plans here'});
+Object.assign(I18N.zh, {'nav.plans':'套餐', 'sub.plans':'后付卡和先付卡的套餐和价格 — 在这里添加、修改或隐藏套餐'});
 Object.assign(I18N.en, {'nav.freeze':'Freeze SIM', 'sub.freeze':'Pause a postpaid SIM (max 60 days) — the contract end moves back by the frozen days'});
 Object.assign(I18N.zh, {'nav.freeze':'暂停 SIM', 'sub.freeze':'暂停后付卡 SIM（最多 60 天）— 合约到期日按暂停天数顺延'});
 Object.assign(I18N.zh, {
@@ -423,7 +423,13 @@ function renderPrepaidPlanTiles(currentVal, elId, plansList){
   const el = document.getElementById(elId||'p3_prepaidPlan_group');
   if(!el) return;
   el.dataset.selected = currentVal || '';
-  const plans = plansList || PREPAID_PLANS;
+  applyPrepaidPlanConfig();
+  let plans = plansList || PREPAID_PLANS.slice();
+  // editing a customer on a hidden plan still shows their plan
+  if(!plansList && currentVal && !plans.some(p=> String(p.days)===String(currentVal))){
+    const h = allPrepaidPlans().find(p=> String(p.days)===String(currentVal));
+    if(h) plans = plans.concat([{days:h.days, price:h.price}]).sort((a,b)=> a.days-b.days);
+  }
   const values = plans.map(p=>String(p.days));
   el.innerHTML = plans.map(p=>{
     const val = String(p.days);
@@ -555,6 +561,42 @@ function applyPlanConfig(){
   all.forEach(p=>{ const d = p.defaults;
     if(d && (d.company || d.partnerCompany || d.svcCarrierType || d.contractLength))
       POSTPAID_PLAN_DEFAULTS[p.name] = {company:d.company||'', partnerCompany:d.partnerCompany||'', svcCarrierType:d.svcCarrierType||'', contractLength: d.contractLength ? String(d.contractLength) : ''}; });
+}
+/* ---- Prepaid plans on the Plans page: change prices (also the Recharge price), add new day
+   lengths, hide ones no longer sold. Saved in reminderState 'cfg:prepaidPlans' as JSON
+   {added:[{days, price}], prices:{days: price}, hidden:[days], recharge: price}. A prepaid plan
+   is known by its number of days (that's what customer records keep), so its days can't change
+   once a customer has used it. PREPAID_PLANS / RECHARGE_PLAN are rebuilt in place by
+   applyPrepaidPlanConfig(). The 90-day plan can't be hidden (3-Month Extension uses it). ---- */
+const BUILTIN_PREPAID_PLANS = PREPAID_PLANS.map(p=> ({...p}));
+const BUILTIN_RECHARGE_PRICE = RECHARGE_PLAN[0].price;
+function prepaidPlanConfig(){
+  try{
+    const raw = typeof DB!=='undefined' && DB && DB.reminderState && DB.reminderState['cfg:prepaidPlans'];
+    const c = raw ? (typeof raw==='string' ? JSON.parse(raw) : raw) : {};
+    return {added: Array.isArray(c.added)?c.added:[], prices: c.prices||{}, hidden: Array.isArray(c.hidden)?c.hidden.map(Number):[], recharge: Number(c.recharge)||null};
+  }catch(e){ return {added:[], prices:{}, hidden:[], recharge:null}; }
+}
+function savePrepaidPlanConfig(cfg){
+  DB.reminderState = DB.reminderState || {};
+  DB.reminderState['cfg:prepaidPlans'] = JSON.stringify(cfg);
+  saveDB(DB);
+  applyPrepaidPlanConfig();
+}
+/* every prepaid plan (built-in + added), shortest first, with its current price and hidden flag */
+function allPrepaidPlans(){
+  const cfg = prepaidPlanConfig();
+  return BUILTIN_PREPAID_PLANS.map(p=> ({days:p.days, price:p.price, builtin:true}))
+    .concat(cfg.added.filter(p=> p && Number(p.days)>0).map(p=> ({days:Number(p.days), price:Number(p.price)||0, builtin:false})))
+    .map(p=> ({...p, price: cfg.prices[p.days]!=null ? Number(cfg.prices[p.days])||0 : p.price, hidden: p.days!==90 && cfg.hidden.includes(p.days)}))
+    .sort((a,b)=> a.days-b.days);
+}
+function rechargePrice(){ return prepaidPlanConfig().recharge || BUILTIN_RECHARGE_PRICE; }
+function applyPrepaidPlanConfig(){
+  const all = allPrepaidPlans();
+  PREPAID_PLANS.length = 0;
+  all.filter(p=> !p.hidden).forEach(p=> PREPAID_PLANS.push({days:p.days, price:p.price, label:'Korea '+p.days}));
+  RECHARGE_PLAN[0].price = rechargePrice();
 }
 // renamed plans also learn from sales recorded under their old name
 const POSTPAID_PLAN_ALIASES = {'5G EASY L':['5G PLAN A'], '5G EASY XL':['5G PLAN B']};

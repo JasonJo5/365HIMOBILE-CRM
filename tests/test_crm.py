@@ -1191,6 +1191,27 @@ def run(b):
     pg.reload(); pg.wait_for_timeout(800)
     after = pg.evaluate("""()=>{ applyPlanConfig(); return {a: (POSTPAID_PLAN_OPTIONS.find(p=>p.name==='PLAN A')||{}).fee, s_hidden: !POSTPAID_PLAN_OPTIONS.some(p=>p.name==='5G EASY SLIM'), mini: POSTPAID_PLAN_OPTIONS.some(p=>p.name==='5G EASY MINI'), all: allPostpaidPlans().length}; }""")
     check("a built-in plan's price can change, and every change stays after a reload", locked and after == {"a":14900, "s_hidden":True, "mini":True, "all":11}, [locked, after])
+    # prepaid tab: change a price, add a length, change Recharge, hide one — the forms follow
+    pg.evaluate("goTo('plans')"); pg.wait_for_timeout(150)
+    pg.click("[data-pl-tab='prepaid']"); pg.wait_for_timeout(150)
+    pg.click("[data-pp-edit='30']"); pg.wait_for_timeout(100)
+    d30 = pg.evaluate("document.getElementById('ppDays').disabled")
+    pg.fill("#ppPrice", "32000"); pg.click("#ppSave"); pg.wait_for_timeout(150)
+    pg.click("#ppAdd"); pg.wait_for_timeout(100); pg.fill("#ppDays", "30"); pg.fill("#ppPrice", "1"); pg.click("#ppSave"); pg.wait_for_timeout(100)
+    dup = pg.evaluate("document.getElementById('ppErr').textContent")
+    pg.fill("#ppDays", "180"); pg.fill("#ppPrice", "99000"); pg.click("#ppSave"); pg.wait_for_timeout(150)
+    pg.click("[data-pp-edit='recharge']"); pg.wait_for_timeout(100); pg.fill("#ppPrice", "35000"); pg.click("#ppSave"); pg.wait_for_timeout(150)
+    pg.click("[data-pp-hide='15']"); pg.wait_for_timeout(150)
+    no90hide = pg.evaluate("!document.querySelector(\"[data-pp-hide='90']\")")
+    pp = pg.evaluate("""()=>{ const r = {};
+      renderPrepaidPlanTiles('90');
+      r.tiles = [...document.querySelectorAll('#p3_prepaidPlan_group .tile-radio')].map(x=> x.textContent);
+      document.getElementById('p3_prepaidPlan_group').dataset.selected = '30'; updatePrepaidPriceFromPlan(); r.p30 = document.getElementById('p3_price').value;
+      const c = DB.customers.find(c=> c.subType!=='postpaid' && activeSubscriptionFor(c.id)); openPrepaidAssignModal(c.id,'recharge');
+      r.rc = document.getElementById('pa_price').value; closeAllModals();
+      r.saved = JSON.parse(DB.reminderState['cfg:prepaidPlans']); return r; }""")
+    check("Plans page has a Prepaid tab: change prices (and Recharge), add a new length, hide one; the forms use them", d30 and "already" in dup and no90hide and pp["tiles"] == ["30 Days · ₩32,000","60 Days · ₩40,000","90 Days · ₩55,000","180 Days · ₩99,000"] and pp["p30"] == "32000" and pp["rc"] == "35000" and pp["saved"]["recharge"] == 35000, [d30, dup, no90hide, pp])
+    pg.evaluate("delete DB.reminderState['cfg:prepaidPlans']; saveDB(DB); applyPrepaidPlanConfig(); plansTab='postpaid'; renderPlansPage();"); pg.wait_for_timeout(100)
     # a plan you added that nobody used can be deleted
     pg.evaluate("goTo('plans')"); pg.wait_for_timeout(100)
     pg.click("#plAdd"); pg.fill("#plName", "TEST DELETE"); pg.fill("#plFee", "9900"); pg.click("#plSave"); pg.wait_for_timeout(150)

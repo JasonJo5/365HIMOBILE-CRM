@@ -2101,3 +2101,11 @@ html[data-theme="dark"] .fz-cs.on.pending{background:rgba(217,119,6,.2);color:#F
 .pl-hint{font-size:12px;color:var(--text-soft);margin-top:4px}
 .pl-err{color:var(--red);font-size:13px;margin-top:8px;min-height:18px}
 @media (max-width:1250px){.pl-row{grid-template-columns:minmax(160px,1.3fr) 100px 90px 90px 100px 80px 70px 200px;font-size:13px}}
+
+/* Plans page: Postpaid / Prepaid tabs */
+.pl-tabs{display:flex;gap:8px;margin:0 0 16px;}
+.pl-tab{height:40px;padding:0 18px;border-radius:999px;border:1px solid var(--border);background:var(--card);font:inherit;font-size:14px;font-weight:700;color:var(--text-soft);cursor:pointer;transition:border-color .2s,color .2s,background .2s;}
+.pl-tab:hover{border-color:var(--blue);color:var(--blue);}
+.pl-tab.on{background:var(--blue);border-color:var(--blue);color:#fff;}
+.pl-tab .n{font-size:12px;opacity:.75;margin-left:4px;}
+.pl-row.pl-row-pre{grid-template-columns:minmax(170px,1.1fr) 130px minmax(220px,1.6fr) 110px minmax(200px,auto);}

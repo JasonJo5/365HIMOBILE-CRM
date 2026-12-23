@@ -284,7 +284,7 @@ function prepaidCompanyCarrierOptionsFor(days){
    it editable in case of a discount or special case */
 function updatePrepaidPriceFromPlan(){
   const days = Number(document.getElementById('p3_prepaidPlan_group').dataset.selected)||90;
-  const plan = PREPAID_PLANS.find(p=>p.days===days);
+  const plan = allPrepaidPlans().find(p=>p.days===days);
   document.getElementById('p3_price').value = plan ? plan.price : '';
   const {companies, carriers} = prepaidCompanyCarrierOptionsFor(days);
   const curCompany = document.getElementById('p3_company_group').dataset.selected;
@@ -2287,6 +2287,7 @@ function openPrepaidAssignModal(customerId, mode){
   if(!cust) return;
   prepaidAssignCustomerId = customerId;
   prepaidAssignMode = mode;
+  applyPrepaidPlanConfig(); // prices / plans set on the Plans page
   const zh = LANG==='zh', ext = mode==='extension', chg = mode==='prepaid_change';
   if(chg){ const pc = prepaidChangeInfo(customerId); if(!pc.show || !pc.ok){ toast(pc.why || (zh?'该客户不能变更套餐':'This customer can\'t change plan')); return; } }
   if(ext){

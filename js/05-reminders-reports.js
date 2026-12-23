@@ -965,7 +965,7 @@ function runPlanCheck(includeHistory){
       if(isPre){
         const planDays = planTextDays(svc.plan);
         const priceVal = Number(svc.price)||Number(svc.sellingPrice)||0;
-        const priceDays = PREPAID_PRICE_DAYS[priceVal] || 0;
+        const priceDays = PREPAID_PRICE_DAYS[priceVal] || (allPrepaidPlans().find(p=> p.price===priceVal)||{}).days || 0;
         const evidence = [];
         if(planDays && Math.abs(planDays - base) > 5) evidence.push(`plan name "${svc.plan}" = ${planDays} days`);
         if(priceDays && Math.abs(priceDays - base) > 5 && !(priceDays===30 && base<=35 && base>=28)) evidence.push(`price ${fmtWon(priceVal)} = ${priceDays}-day price`);
@@ -983,7 +983,7 @@ function runPlanCheck(includeHistory){
            {kind:'dur', days: span, label:`Set length to ${span} days (keep end ${e})`}]);
       }
       // 3) lengths that don't exist in the catalogue
-      if(isPre && base && !PREPAID_STD_DAYS.includes(base) && !(base>=28 && base<=31)){
+      if(isPre && base && !PREPAID_STD_DAYS.includes(base) && !allPrepaidPlans().some(p=> p.days===base) && !(base>=28 && base<=31)){
         add(c, svc, 'low', 'odd', `Unusual prepaid length: ${base} days (normal: 15 / 30 / 60 / 90)${past}`);
       }
       if(!isPre && base && ![185,245,365].includes(base)){
@@ -1836,7 +1836,19 @@ function planUseCounts(){
     any[k] = (any[k]||0) + 1; if(s.isActive) active[k] = (active[k]||0) + 1; });
   return {active, any};
 }
+let plansTab = 'postpaid';
+function plansTabsHtml(){
+  const zh = LANG==='zh';
+  return `<div class="pl-tabs">
+    <button class="pl-tab ${plansTab==='postpaid'?'on':''}" data-pl-tab="postpaid">${zh?'后付卡':'Postpaid'} <span class="n">${allPostpaidPlans().length}</span></button>
+    <button class="pl-tab ${plansTab==='prepaid'?'on':''}" data-pl-tab="prepaid">${zh?'先付卡':'Prepaid'} <span class="n">${allPrepaidPlans().length+1}</span></button>
+  </div>`;
+}
+function wirePlansTabs(body){
+  body.querySelectorAll('[data-pl-tab]').forEach(b=> b.onclick = ()=>{ plansTab = b.getAttribute('data-pl-tab'); renderPlansPage(); });
+}
 function renderPlansPage(){
+  if(plansTab==='prepaid') return renderPrepaidPlansPage();
   const zh = LANG==='zh', body = document.getElementById('plansPageBody');
   applyPlanConfig();
   const plans = allPostpaidPlans(), use = planUseCounts();
@@ -1859,7 +1871,7 @@ function renderPlansPage(){
       </div>
     </div>`;
   }).join('');
-  body.innerHTML = `
+  body.innerHTML = plansTabsHtml() + `
     <div class="pl-top">
       <div class="section-desc" style="margin:0;max-width:760px;">${zh
         ? '这些套餐会出现在选择后付卡套餐的地方（新客户、更改套餐、编辑）。选择套餐时会自动填入月费，以及下面的公司 / 合作公司 / 通信网 / 合约期（之后仍可手动修改）。隐藏的套餐不再出现在选项里，但正在用它的客户不受影响。'
@@ -1870,6 +1882,7 @@ function renderPlansPage(){
       <div class="pl-row pl-head"><div>${zh?'套餐':'Plan'}</div><div>${zh?'月费':'Monthly price'}</div><div>${zh?'公司':'Company'}</div><div>${zh?'合作公司':'Partner'}</div><div>${zh?'通信网':'Carrier type'}</div><div>${zh?'合约期':'Contract'}</div><div class="pl-count">${zh?'在用客户':'Customers'}</div><div></div></div>
       ${rows}
     </div>`;
+  wirePlansTabs(body);
   body.querySelector('#plAdd').onclick = ()=> openPlanModal(null);
   body.querySelectorAll('[data-pl-edit]').forEach(b=> b.onclick = ()=> openPlanModal(b.getAttribute('data-pl-edit')));
   body.querySelectorAll('[data-pl-hide]').forEach(b=> b.onclick = ()=>{
@@ -1951,4 +1964,119 @@ function openPlanModal(name){
   };
   ov.classList.add('show');
   setTimeout(()=> (nameLocked ? ov.querySelector('#plFee') : ov.querySelector('#plName')).focus(), 40);
+}
+
+/* ---- Prepaid tab of the Plans page ---- */
+function prepaidUseCounts(){
+  const active = {}, any = {};
+  DB.services.forEach(s=>{ if(s.type!=='prepaid') return; const k = Number(s.durationDays)||0; if(!k) return;
+    any[k] = (any[k]||0) + 1; if(s.isActive) active[k] = (active[k]||0) + 1; });
+  return {active, any};
+}
+function renderPrepaidPlansPage(){
+  const zh = LANG==='zh', body = document.getElementById('plansPageBody');
+  applyPrepaidPlanConfig();
+  const plans = allPrepaidPlans(), use = prepaidUseCounts();
+  const dd = n=> `${n} ${zh?'天':(n===1?'day':'days')}`;
+  const rows = plans.map(p=>{
+    const n = use.active[p.days]||0, ever = use.any[p.days]||0;
+    return `<div class="pl-row pl-row-pre${p.hidden?' hidden-plan':''}">
+      <div class="pl-name"><b>${dd(p.days)}</b>${p.hidden?`<span class="pill pl-hid">${zh?'已隐藏':'Hidden'}</span>`:''}${!p.builtin?`<span class="pill pill-blue pl-new">${zh?'自己添加':'Added'}</span>`:''}</div>
+      <div class="pl-fee">${fmtWon(p.price)}</div>
+      <div class="muted">${zh?'新客户 · 更改套餐':'New customer · Change plan'}${p.days===90?(zh?' · 三个月续期':' · 3-Month Extension'):''}</div>
+      <div class="pl-count">${n}</div>
+      <div class="pl-act">
+        <button class="btn btn-sm btn-ghost" data-pp-edit="${p.days}">${zh?'修改':'Edit'}</button>
+        ${p.days===90?'':`<button class="btn btn-sm btn-ghost" data-pp-hide="${p.days}">${p.hidden ? (zh?'显示':'Show') : (zh?'隐藏':'Hide')}</button>`}
+        ${!p.builtin && !ever?`<button class="btn btn-sm btn-ghost fzl-danger" data-pp-del="${p.days}">${zh?'删除':'Delete'}</button>`:''}
+      </div>
+    </div>`;
+  }).join('');
+  const rc = `<div class="pl-row pl-row-pre">
+      <div class="pl-name"><b>${zh?'充值':'Recharge'}</b> <span class="muted">· ${dd(30)}</span></div>
+      <div class="pl-fee">${fmtWon(rechargePrice())}</div>
+      <div class="muted">${zh?'老客户续费（充值按钮）':'Existing customer extending (Recharge button)'}</div>
+      <div class="pl-count">—</div>
+      <div class="pl-act"><button class="btn btn-sm btn-ghost" data-pp-edit="recharge">${zh?'修改':'Edit'}</button></div>
+    </div>`;
+  body.innerHTML = plansTabsHtml() + `
+    <div class="pl-top">
+      <div class="section-desc" style="margin:0;max-width:760px;">${zh
+        ? '先付卡按天数区分。选择套餐时会自动填入价格（之后仍可手动修改，比如打折）。改价格只影响以后的新付款，已有记录不变。隐藏的套餐不再出现在选项里。'
+        : 'Prepaid plans go by number of days. Picking one fills in its price (still changeable by hand, e.g. a discount). A new price only applies to new payments — saved records keep what was paid. A hidden plan stops appearing in the choices.'}</div>
+      <button class="btn btn-primary" id="ppAdd">＋ ${zh?'添加先付卡套餐':'Add prepaid plan'}</button>
+    </div>
+    <div class="pl-card">
+      <div class="pl-row pl-row-pre pl-head"><div>${zh?'套餐':'Plan'}</div><div>${zh?'价格':'Price'}</div><div>${zh?'用在':'Used for'}</div><div class="pl-count">${zh?'在用客户':'Customers'}</div><div></div></div>
+      ${rows}${rc}
+    </div>`;
+  wirePlansTabs(body);
+  body.querySelector('#ppAdd').onclick = ()=> openPrepaidPlanModal(null);
+  body.querySelectorAll('[data-pp-edit]').forEach(b=> b.onclick = ()=> openPrepaidPlanModal(b.getAttribute('data-pp-edit')));
+  body.querySelectorAll('[data-pp-hide]').forEach(b=> b.onclick = ()=>{
+    const days = Number(b.getAttribute('data-pp-hide')), cfg = prepaidPlanConfig();
+    const hiding = !cfg.hidden.includes(days);
+    if(hiding && allPrepaidPlans().filter(p=> !p.hidden && p.days!==days).length===0){ toast(zh?'至少要留一个套餐':'Keep at least one plan showing'); return; }
+    cfg.hidden = hiding ? cfg.hidden.concat([days]) : cfg.hidden.filter(x=> x!==days);
+    savePrepaidPlanConfig(cfg); toast(hiding ? (zh?`已隐藏 ${days} 天`:`${days} days hidden`) : (zh?`已显示 ${days} 天`:`${days} days shown again`)); renderPlansPage(); });
+  body.querySelectorAll('[data-pp-del]').forEach(b=> b.onclick = ()=>{
+    const days = Number(b.getAttribute('data-pp-del'));
+    if(!confirm(zh?`删除 ${days} 天套餐？`:`Delete the ${days}-day plan?`)) return;
+    const cfg = prepaidPlanConfig(); cfg.added = cfg.added.filter(p=> Number(p.days)!==days); delete cfg.prices[days]; cfg.hidden = cfg.hidden.filter(x=> x!==days);
+    savePrepaidPlanConfig(cfg); toast(zh?'已删除':'Plan deleted'); renderPlansPage(); });
+}
+/* key: a day count, 'recharge', or null for a new plan */
+function openPrepaidPlanModal(key){
+  const zh = LANG==='zh', isRc = key==='recharge';
+  const plan = key && !isRc ? allPrepaidPlans().find(p=> p.days===Number(key)) : null;
+  const used = plan ? (prepaidUseCounts().any[plan.days]||0) : 0;
+  const daysLocked = isRc || (plan && (plan.builtin || used>0));
+  let ov = document.getElementById('prepaidPlanOverlay');
+  if(!ov){ ov = document.createElement('div'); ov.className = 'overlay'; ov.id = 'prepaidPlanOverlay'; document.body.appendChild(ov); }
+  const title = isRc ? (zh?'修改充值价格':'Edit Recharge price') : plan ? (zh?'修改先付卡套餐':'Edit prepaid plan') : (zh?'添加先付卡套餐':'Add a prepaid plan');
+  const lockWhy = isRc ? (zh?'充值固定 30 天':'Recharge is always 30 days')
+    : plan && plan.builtin ? (zh?'基本套餐的天数不能改 — 要别的天数请添加新套餐':'A standard plan\'s days can\'t change — add a new plan for a different length')
+    : used ? (zh?`已有 ${used} 条客户记录用这个天数，所以不能改`:`${used} customer record${used>1?'s':''} use this length, so it can't change`) : '';
+  ov.innerHTML = `<div class="modal" style="max-width:460px;">
+    <div class="modal-head"><div class="modal-title">${title}</div><button class="modal-close" data-pp-close>✕</button></div>
+    <div class="modal-body">
+      <div class="pl-form">
+        <div class="form-field pl-full"><label>${zh?'天数':'Number of days'}</label>
+          <input id="ppDays" class="pl-input" type="number" min="1" max="730" step="1" value="${isRc?30:plan?plan.days:''}" placeholder="${zh?'例如 180':'e.g. 180'}" ${daysLocked?'disabled':''}>
+          ${lockWhy?`<div class="pl-hint">${lockWhy}</div>`:''}</div>
+        <div class="form-field pl-full"><label>${zh?'价格（₩）':'Price (₩)'}</label>
+          <input id="ppPrice" class="pl-input" type="number" min="0" step="100" value="${isRc?rechargePrice():plan?plan.price:''}" placeholder="30000"></div>
+      </div>
+      <div class="pl-hint" style="margin-top:6px;">${zh?'新价格只用于以后的付款，已有客户记录不变':'The new price is used for new payments only — saved customer records don\'t change'}</div>
+      <div id="ppErr" class="pl-err"></div>
+    </div>
+    <div class="modal-foot"><button class="btn btn-ghost" data-pp-close>${zh?'返回':'Back'}</button><button class="btn btn-primary" id="ppSave">${zh?'保存':'Save'}</button></div>
+  </div>`;
+  const close = ()=> ov.classList.remove('show');
+  ov.querySelectorAll('[data-pp-close]').forEach(b=> b.onclick = close);
+  ov.onclick = e=>{ if(e.target===ov) close(); };
+  ov.querySelector('#ppSave').onclick = ()=>{
+    const err = m=>{ ov.querySelector('#ppErr').textContent = m; };
+    const days = Math.round(Number(ov.querySelector('#ppDays').value));
+    const price = Math.round(Number(ov.querySelector('#ppPrice').value));
+    if(!(days>0 && days<=730)) return err(zh?'请输入天数（1–730）':'Type the number of days (1–730)');
+    if(!(price>0)) return err(zh?'请输入价格':'Type the price');
+    const cfg = prepaidPlanConfig();
+    if(isRc){ cfg.recharge = price===BUILTIN_RECHARGE_PRICE ? null : price; }
+    else {
+      const clash = allPrepaidPlans().find(p=> p.days===days && (!plan || p.days!==plan.days));
+      if(clash) return err(zh?`已经有 ${days} 天的套餐了`:`There's already a ${days}-day plan`);
+      if(!plan){ cfg.added.push({days, price}); }
+      else if(plan.builtin){ const b = BUILTIN_PREPAID_PLANS.find(x=> x.days===plan.days); if(b && b.price===price) delete cfg.prices[plan.days]; else cfg.prices[plan.days] = price; }
+      else {
+        const a = cfg.added.find(p=> Number(p.days)===plan.days);
+        if(a){ if(days!==plan.days){ cfg.hidden = cfg.hidden.map(x=> x===plan.days ? days : x); delete cfg.prices[plan.days]; } a.days = days; a.price = price; }
+      }
+    }
+    savePrepaidPlanConfig(cfg);
+    close(); toast(plan||isRc ? (zh?'已更新':'Price updated') : (zh?`已添加 ${days} 天`:`${days}-day plan added`));
+    if(currentPage==='plans') renderPlansPage();
+  };
+  ov.classList.add('show');
+  setTimeout(()=> (daysLocked ? ov.querySelector('#ppPrice') : ov.querySelector('#ppDays')).focus(), 40);
 }
