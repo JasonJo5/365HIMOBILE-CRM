@@ -791,7 +791,8 @@ function profileActivePlanHtml(s, c){
   // postpaid: plan name with its monthly price, and the partner company (SK / LG / KTM…)
   let first;
   if(s.type==='postpaid'){
-    const opt = POSTPAID_PLAN_OPTIONS.find(p=> String(p.name).toUpperCase()===String(s.plan||'').trim().toUpperCase());
+    // includes hidden plans: a customer on a plan that's no longer sold still shows its price
+    const opt = allPostpaidPlans().find(p=> String(p.name).toUpperCase()===String(s.plan||'').trim().toUpperCase());
     const fee = Number(s.monthlyFee)>0 ? Number(s.monthlyFee) : (opt ? opt.fee : 0);
     first = tile('Plan', s.plan ? (fee ? `${s.plan} · ${fmtWon(fee)}` : s.plan) : '—') + (s.partnerCompany ? tile('Partner company', s.partnerCompany) : '');
   } else first = s.company ? tile('Company', s.company) : '';

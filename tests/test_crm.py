@@ -1152,6 +1152,45 @@ def run(b):
     check("no script errors in early recharge", not errs, errs[:3])
     ctx.close()
 
+    print("Plans page: add / edit / hide postpaid plans")
+    ctx, pg, errs = open_app(b, seed)
+    pg.evaluate("goTo('plans')"); pg.wait_for_timeout(200)
+    base = pg.evaluate("document.querySelectorAll('#plansPageBody .pl-row:not(.pl-head)').length")
+    pg.click("#plAdd"); pg.wait_for_timeout(100)
+    pg.fill("#plName", "5g easy l"); pg.fill("#plFee", "12000"); pg.click("#plSave"); pg.wait_for_timeout(100)
+    dup = pg.evaluate("document.getElementById('plErr').textContent")
+    pg.fill("#plName", "5G EASY S"); pg.select_option("#plCompany", "청춘"); pg.select_option("#plPartner", "SK"); pg.select_option("#plCarrier", "SKT"); pg.select_option("#plContract", "365")
+    pg.click("#plSave"); pg.wait_for_timeout(200)
+    added = pg.evaluate("""()=>{ const el = document.createElement('div'); el.id='tmpPlanTiles'; el.className='tile-radio-group'; document.body.appendChild(el);
+        renderPostpaidPlanTiles('tmpPlanTiles',''); const t = [...el.querySelectorAll('.tile-radio')].map(x=>x.textContent); el.remove();
+        return {rows: document.querySelectorAll('#plansPageBody .pl-row:not(.pl-head)').length, tile: t.find(x=>x.startsWith('5G EASY S'))||'', defaults: POSTPAID_PLAN_DEFAULTS['5G EASY S']}; }""")
+    check("Plans page lists the built-in plans; adding '5G EASY S ₩12,000' works (a duplicate name is refused)", base == 10 and "already" in dup and added["rows"] == 11 and added["tile"] == "5G EASY S · ₩12,000", [base, dup, added])
+    check("the new plan fills Company / Partner / Carrier / contract when picked", added["defaults"] == {"company":"청춘","partnerCompany":"SK","svcCarrierType":"SKT","contractLength":"365"}, added["defaults"])
+    # a customer on the new plan shows its price; hiding keeps that, but removes it from the choices
+    pg.evaluate("""()=>{ DB.customers.push({id:'plc', name:'PLAN USER', phone:'010-9090-8080'}); DB.services.push({id:'plcs', customerId:'plc', type:'postpaid', isActive:true, plan:'5G EASY S', activationDate:todayISO(), durationDays:365, expiryDate:addDaysISO(todayISO(),365)}); saveDB(DB); renderPlansPage(); }""")
+    pg.click("[data-pl-hide='5G EASY S']"); pg.wait_for_timeout(100)
+    hid = pg.evaluate("""()=>{ const el = document.createElement('div'); el.id='tmpPlanTiles'; el.className='tile-radio-group'; document.body.appendChild(el);
+        renderPostpaidPlanTiles('tmpPlanTiles',''); const inTiles = [...el.querySelectorAll('.tile-radio')].some(x=>x.textContent.startsWith('5G EASY S')); el.remove();
+        const d = document.createElement('div'); d.innerHTML = profileActivePlanHtml(getService('plcs'), getCustomer('plc'));
+        return {inTiles, tile: (d.querySelector('.pf-tile span')||{}).textContent, delBtn: !!document.querySelector("[data-pl-del='5G EASY S']"), count: (document.querySelector('.pl-row.hidden-plan .pl-count')||{}).textContent}; }""")
+    check("hiding a plan removes it from the choices; its customer still shows '5G EASY S · ₩12,000'; in use = no Delete", (not hid["inTiles"]) and hid["tile"] == "5G EASY S · ₩12,000" and not hid["delBtn"] and hid["count"] == "1", hid)
+    # change a built-in plan's price; persists after reload
+    pg.click("[data-pl-edit='PLAN A']"); pg.wait_for_timeout(100)
+    locked = pg.evaluate("document.getElementById('plName').disabled")
+    pg.fill("#plFee", "14900"); pg.click("#plSave"); pg.wait_for_timeout(150)
+    pg.reload(); pg.wait_for_timeout(800)
+    after = pg.evaluate("""()=>{ applyPlanConfig(); return {a: (POSTPAID_PLAN_OPTIONS.find(p=>p.name==='PLAN A')||{}).fee, s_hidden: !POSTPAID_PLAN_OPTIONS.some(p=>p.name==='5G EASY S'), all: allPostpaidPlans().length}; }""")
+    check("a built-in plan's price can change (name locked) and everything stays after a reload", locked and after == {"a":14900, "s_hidden":True, "all":11}, [locked, after])
+    # a plan you added that nobody used can be deleted
+    pg.evaluate("goTo('plans')"); pg.wait_for_timeout(100)
+    pg.click("#plAdd"); pg.fill("#plName", "TEST DELETE"); pg.fill("#plFee", "9900"); pg.click("#plSave"); pg.wait_for_timeout(150)
+    pg.once("dialog", lambda dlg: dlg.accept()) if False else None
+    pg.click("[data-pl-del='TEST DELETE']"); pg.wait_for_timeout(150)
+    gone = pg.evaluate("!allPostpaidPlans().some(p=>p.name==='TEST DELETE')")
+    check("a plan you added that no customer used can be deleted", gone, gone)
+    check("no script errors on the Plans page", not errs, errs[:3])
+    ctx.close()
+
     print("Dates in Korea time (no day lost to UTC)")
     ctx, pg, errs = open_app(b, seed)
     r = pg.evaluate("""()=>{

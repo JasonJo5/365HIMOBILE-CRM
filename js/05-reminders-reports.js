@@ -1824,3 +1824,122 @@ function confirmImport(){
   renderNav();
 }
 
+
+/* ---------------- "Plans" page (left menu) ----------------
+   The postpaid plan list the whole CRM uses (new customer, Change Plan, Edit): add a new plan,
+   change a price or what it fills in (Company / Partner / Carrier / contract length), hide a plan
+   that's no longer sold, or delete one you added that no customer has used. Saved with
+   savePlanConfig() in js/01-core.js (synced to every computer). */
+function planUseCounts(){
+  const active = {}, any = {};
+  DB.services.forEach(s=>{ if(s.type!=='postpaid' || !s.plan) return; const k = String(s.plan).trim().toUpperCase();
+    any[k] = (any[k]||0) + 1; if(s.isActive) active[k] = (active[k]||0) + 1; });
+  return {active, any};
+}
+function renderPlansPage(){
+  const zh = LANG==='zh', body = document.getElementById('plansPageBody');
+  applyPlanConfig();
+  const plans = allPostpaidPlans(), use = planUseCounts();
+  const dash = '<span class="muted">—</span>';
+  const rows = plans.map(p=>{
+    const d = p.defaults || {}, n = use.active[p.name.toUpperCase()]||0, ever = use.any[p.name.toUpperCase()]||0;
+    const canDelete = !p.builtin && ever===0;
+    return `<div class="pl-row${p.hidden?' hidden-plan':''}">
+      <div class="pl-name"><b>${escapeHtml(p.name)}</b>${p.hidden?`<span class="pill pl-hid">${zh?'已隐藏':'Hidden'}</span>`:''}${!p.builtin?`<span class="pill pill-blue pl-new">${zh?'自己添加':'Added'}</span>`:''}</div>
+      <div class="pl-fee">${fmtWon(p.fee)}</div>
+      <div>${d.company?escapeHtml(d.company):dash}</div>
+      <div>${d.partnerCompany?escapeHtml(d.partnerCompany):dash}</div>
+      <div>${d.svcCarrierType?escapeHtml(d.svcCarrierType):dash}</div>
+      <div>${d.contractLength?`${escapeHtml(String(d.contractLength))} ${zh?'天':'days'}`:dash}</div>
+      <div class="pl-count">${n}</div>
+      <div class="pl-act">
+        <button class="btn btn-sm btn-ghost" data-pl-edit="${escapeHtml(p.name)}">${zh?'修改':'Edit'}</button>
+        <button class="btn btn-sm btn-ghost" data-pl-hide="${escapeHtml(p.name)}">${p.hidden ? (zh?'显示':'Show') : (zh?'隐藏':'Hide')}</button>
+        ${canDelete?`<button class="btn btn-sm btn-ghost fzl-danger" data-pl-del="${escapeHtml(p.name)}">${zh?'删除':'Delete'}</button>`:''}
+      </div>
+    </div>`;
+  }).join('');
+  body.innerHTML = `
+    <div class="pl-top">
+      <div class="section-desc" style="margin:0;max-width:760px;">${zh
+        ? '这些套餐会出现在选择后付卡套餐的地方（新客户、更改套餐、编辑）。选择套餐时会自动填入月费，以及下面的公司 / 合作公司 / 通信网 / 合约期（之后仍可手动修改）。隐藏的套餐不再出现在选项里，但正在用它的客户不受影响。'
+        : 'These appear wherever a postpaid plan is chosen (new customer, Change Plan, Edit). Picking one fills in its monthly price and the Company / Partner / Carrier / contract length below — still changeable by hand. A hidden plan stops appearing in the choices, but customers already on it keep it.'}</div>
+      <button class="btn btn-primary" id="plAdd">＋ ${zh?'添加套餐':'Add plan'}</button>
+    </div>
+    <div class="pl-card">
+      <div class="pl-row pl-head"><div>${zh?'套餐':'Plan'}</div><div>${zh?'月费':'Monthly price'}</div><div>${zh?'公司':'Company'}</div><div>${zh?'合作公司':'Partner'}</div><div>${zh?'通信网':'Carrier type'}</div><div>${zh?'合约期':'Contract'}</div><div class="pl-count">${zh?'在用客户':'Customers'}</div><div></div></div>
+      ${rows}
+    </div>`;
+  body.querySelector('#plAdd').onclick = ()=> openPlanModal(null);
+  body.querySelectorAll('[data-pl-edit]').forEach(b=> b.onclick = ()=> openPlanModal(b.getAttribute('data-pl-edit')));
+  body.querySelectorAll('[data-pl-hide]').forEach(b=> b.onclick = ()=>{
+    const name = b.getAttribute('data-pl-hide'), cfg = planConfig();
+    cfg.hidden = cfg.hidden.includes(name) ? cfg.hidden.filter(x=> x!==name) : cfg.hidden.concat([name]);
+    savePlanConfig(cfg); toast(cfg.hidden.includes(name) ? (zh?`已隐藏 ${name}`:`${name} hidden`) : (zh?`已显示 ${name}`:`${name} shown again`)); renderPlansPage(); });
+  body.querySelectorAll('[data-pl-del]').forEach(b=> b.onclick = ()=>{
+    const name = b.getAttribute('data-pl-del');
+    if(!confirm(zh?`删除套餐「${name}」？`:`Delete the plan "${name}"?`)) return;
+    const cfg = planConfig(); cfg.added = cfg.added.filter(p=> p.name!==name); delete cfg.fees[name]; delete cfg.defaults[name]; cfg.hidden = cfg.hidden.filter(x=> x!==name);
+    savePlanConfig(cfg); toast(zh?'已删除':'Plan deleted'); renderPlansPage(); });
+}
+/* Add / edit a plan. Editing a built-in plan changes its price / defaults (name stays: it's on
+   customers' records). A plan you added can be renamed while no customer has used it yet. */
+function openPlanModal(name){
+  const zh = LANG==='zh';
+  const plan = name ? allPostpaidPlans().find(p=> p.name===name) : null;
+  const d = (plan && plan.defaults) || {};
+  const used = plan ? (planUseCounts().any[plan.name.toUpperCase()]||0) : 0;
+  const nameLocked = !!plan && (plan.builtin || used>0);
+  let ov = document.getElementById('planOverlay');
+  if(!ov){ ov = document.createElement('div'); ov.className = 'overlay'; ov.id = 'planOverlay'; document.body.appendChild(ov); }
+  const sel = (id, opts, val, blank)=> `<select id="${id}" class="pl-input"><option value="">${blank}</option>${opts.map(o=> `<option value="${escapeHtml(String(o))}"${String(o)===String(val||'')?' selected':''}>${escapeHtml(String(o))}${id==='plContract'?(zh?' 天':' days'):''}</option>`).join('')}</select>`;
+  const none = zh?'（不自动填）':'(leave empty)';
+  ov.innerHTML = `<div class="modal" style="max-width:520px;">
+    <div class="modal-head"><div class="modal-title">${plan ? (zh?'修改套餐':'Edit plan') : (zh?'添加套餐':'Add a plan')}</div><button class="modal-close" data-pl-close>✕</button></div>
+    <div class="modal-body">
+      <div class="pl-form">
+        <div class="form-field pl-full"><label>${zh?'套餐名称':'Plan name'}</label>
+          <input id="plName" class="pl-input" value="${plan?escapeHtml(plan.name):''}" placeholder="${zh?'例如 5G EASY S':'e.g. 5G EASY S'}" ${nameLocked?'disabled':''} autocomplete="off">
+          ${nameLocked?`<div class="pl-hint">${zh?'已有客户使用这个名称，所以不能改名':'Customers are on this name, so it can\'t be renamed'}</div>`:''}</div>
+        <div class="form-field pl-full"><label>${zh?'月费（₩）':'Monthly price (₩)'}</label>
+          <input id="plFee" class="pl-input" type="number" min="0" step="10" value="${plan?plan.fee:''}" placeholder="22000"></div>
+        <div class="form-field"><label>${zh?'公司':'Company'}</label>${sel('plCompany', POSTPAID_COMPANIES, d.company, none)}</div>
+        <div class="form-field"><label>${zh?'合作公司':'Partner company'}</label>${sel('plPartner', POSTPAID_PARTNER_COMPANIES, d.partnerCompany, none)}</div>
+        <div class="form-field"><label>${zh?'通信网':'Carrier type'}</label>${sel('plCarrier', POSTPAID_CARRIER_TYPES, d.svcCarrierType, none)}</div>
+        <div class="form-field"><label>${zh?'合约期':'Contract length'}</label>${sel('plContract', POSTPAID_CONTRACT_DAYS, d.contractLength, none)}</div>
+      </div>
+      <div class="pl-hint" style="margin-top:6px;">${zh?'选择这个套餐时会自动填入这些（之后仍可手动修改）':'Picking this plan fills these in (still changeable by hand)'}</div>
+      <div id="plErr" class="pl-err"></div>
+    </div>
+    <div class="modal-foot"><button class="btn btn-ghost" data-pl-close>${zh?'返回':'Back'}</button><button class="btn btn-primary" id="plSave">${zh?'保存':'Save'}</button></div>
+  </div>`;
+  const close = ()=> ov.classList.remove('show');
+  ov.querySelectorAll('[data-pl-close]').forEach(b=> b.onclick = close);
+  ov.onclick = e=>{ if(e.target===ov) close(); };
+  ov.querySelector('#plSave').onclick = ()=>{
+    const err = m=>{ ov.querySelector('#plErr').textContent = m; };
+    const newName = (ov.querySelector('#plName').value||'').trim().replace(/\s+/g,' ');
+    const fee = Math.round(Number(ov.querySelector('#plFee').value));
+    const defs = {company: ov.querySelector('#plCompany').value, partnerCompany: ov.querySelector('#plPartner').value,
+      svcCarrierType: ov.querySelector('#plCarrier').value, contractLength: ov.querySelector('#plContract').value};
+    if(!newName) return err(zh?'请输入套餐名称':'Type the plan name');
+    if(!(fee>0)) return err(zh?'请输入月费':'Type the monthly price');
+    const clash = allPostpaidPlans().find(p=> p.name.toUpperCase()===newName.toUpperCase() && (!plan || p.name!==plan.name));
+    if(clash) return err(zh?`已经有「${clash.name}」这个套餐了`:`There's already a plan called "${clash.name}"`);
+    const cfg = planConfig();
+    if(!plan){
+      cfg.added.push(Object.assign({name:newName, fee}, defs));
+    } else if(plan.builtin){
+      cfg.fees[plan.name] = fee; cfg.defaults[plan.name] = defs;
+    } else {
+      const a = cfg.added.find(p=> p.name===plan.name);
+      if(a){ Object.assign(a, {name: nameLocked ? plan.name : newName, fee}, defs);
+        if(!nameLocked && newName!==plan.name){ cfg.hidden = cfg.hidden.map(x=> x===plan.name ? newName : x); } }
+    }
+    savePlanConfig(cfg);
+    close(); toast(plan ? (zh?'套餐已更新':'Plan updated') : (zh?`已添加 ${newName}`:`${newName} added`));
+    if(currentPage==='plans') renderPlansPage();
+  };
+  ov.classList.add('show');
+  setTimeout(()=> (nameLocked ? ov.querySelector('#plFee') : ov.querySelector('#plName')).focus(), 40);
+}

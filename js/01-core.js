@@ -259,6 +259,8 @@ Object.assign(I18N.en, {
 });
 Object.assign(I18N.en, {'tpl.purpose.freeze':'Freeze SIM form', 'tpl.section.freeze':'Freeze SIM forms', 'tpl.section.freezeDesc':'Printed from Freeze SIM (Print form). The form whose Carrier matches the plan\'s partner company (KTM, KTSKY…) is picked first. Freeze fields: freeze dates, today\'s year / month / day, phone with dashes.'});
 Object.assign(I18N.zh, {'tpl.purpose.freeze':'暂停 SIM 表格', 'tpl.section.freeze':'暂停 SIM 表格', 'tpl.section.freezeDesc':'在「暂停 SIM」里点「打印表格」时使用。通信社一栏与套餐合作公司（KTM、KTSKY…）相同的表格会自动选中。可用字段：暂停日期、今天的年/月/日、带横线的电话号码。'});
+Object.assign(I18N.en, {'nav.plans':'Plans', 'sub.plans':'Postpaid plans and prices — add new plans here; they appear wherever a postpaid plan is chosen'});
+Object.assign(I18N.zh, {'nav.plans':'套餐', 'sub.plans':'后付卡套餐和价格 — 在这里添加新套餐，选择后付卡套餐的地方都会出现'});
 Object.assign(I18N.en, {'nav.freeze':'Freeze SIM', 'sub.freeze':'Pause a postpaid SIM (max 60 days) — the contract end moves back by the frozen days'});
 Object.assign(I18N.zh, {'nav.freeze':'暂停 SIM', 'sub.freeze':'暂停后付卡 SIM（最多 60 天）— 合约到期日按暂停天数顺延'});
 Object.assign(I18N.zh, {
@@ -437,6 +439,7 @@ function renderPrepaidPlanTiles(currentVal, elId, plansList){
 function renderPostpaidPlanTiles(elId, currentVal){
   const el = document.getElementById(elId);
   if(!el) return;
+  applyPlanConfig(); // plans added / hidden on the Plans page
   el.dataset.selected = currentVal || '';
   const values = POSTPAID_PLAN_OPTIONS.map(p=>p.name);
   // a plan that isn't in the list (typed by hand earlier) opens on "Other plan" with its name filled in
@@ -511,6 +514,47 @@ const POSTPAID_PLAN_DEFAULTS = {
   '5G PLAN C': PLAN_SET_5G_LG,   '5G PLAN D': PLAN_SET_5G_LG,   '5G PLAN E': PLAN_SET_5G_LG,
   'PLAN A': PLAN_SET_KT, 'PLAN B': PLAN_SET_KT, 'PLAN C': PLAN_SET_KT, 'PLAN D': PLAN_SET_KT,
 };
+/* ---- Plans page (Dec 2026): the shop adds new postpaid plans itself, changes prices and
+   defaults, and hides old plans. Saved in reminderState 'cfg:postpaidPlans' (synced to every
+   computer) as JSON {added:[{name, fee, company, partnerCompany, svcCarrierType, contractLength}],
+   fees:{plan: fee}, defaults:{plan: {...}}, hidden:[plan names]}. POSTPAID_PLAN_OPTIONS and
+   POSTPAID_PLAN_DEFAULTS are rebuilt in place from the built-in plans + that, by applyPlanConfig().
+   A hidden plan is only left out of the pickers — customers on it keep it. ---- */
+const BUILTIN_POSTPAID_PLANS = POSTPAID_PLAN_OPTIONS.map(p=> ({...p}));
+const BUILTIN_PLAN_DEFAULTS = Object.assign({}, POSTPAID_PLAN_DEFAULTS);
+function planConfig(){
+  try{
+    const raw = typeof DB!=='undefined' && DB && DB.reminderState && DB.reminderState['cfg:postpaidPlans'];
+    const c = raw ? (typeof raw==='string' ? JSON.parse(raw) : raw) : {};
+    return {added: Array.isArray(c.added)?c.added:[], fees: c.fees||{}, defaults: c.defaults||{}, hidden: Array.isArray(c.hidden)?c.hidden:[]};
+  }catch(e){ return {added:[], fees:{}, defaults:{}, hidden:[]}; }
+}
+function savePlanConfig(cfg){
+  DB.reminderState = DB.reminderState || {};
+  DB.reminderState['cfg:postpaidPlans'] = JSON.stringify(cfg);
+  saveDB(DB);
+  applyPlanConfig();
+}
+/* every postpaid plan (built-in + added), with its current price, defaults and hidden flag */
+function allPostpaidPlans(){
+  const cfg = planConfig();
+  const list = BUILTIN_POSTPAID_PLANS.map(p=> ({...p, builtin:true}))
+    .concat(cfg.added.filter(p=> p && p.name).map(p=> ({...p, builtin:false})));
+  return list.map(p=>{
+    const own = p.builtin ? BUILTIN_PLAN_DEFAULTS[p.name] : {company:p.company||'', partnerCompany:p.partnerCompany||'', svcCarrierType:p.svcCarrierType||'', contractLength:p.contractLength?String(p.contractLength):''};
+    return {name:p.name, builtin:p.builtin, fee: cfg.fees[p.name]!=null ? Number(cfg.fees[p.name])||0 : Number(p.fee)||0,
+      hidden: cfg.hidden.includes(p.name), defaults: cfg.defaults[p.name] || own || null};
+  });
+}
+function applyPlanConfig(){
+  const all = allPostpaidPlans();
+  POSTPAID_PLAN_OPTIONS.length = 0;
+  all.filter(p=> !p.hidden).forEach(p=> POSTPAID_PLAN_OPTIONS.push({name:p.name, fee:p.fee}));
+  Object.keys(POSTPAID_PLAN_DEFAULTS).forEach(k=> delete POSTPAID_PLAN_DEFAULTS[k]);
+  all.forEach(p=>{ const d = p.defaults;
+    if(d && (d.company || d.partnerCompany || d.svcCarrierType || d.contractLength))
+      POSTPAID_PLAN_DEFAULTS[p.name] = {company:d.company||'', partnerCompany:d.partnerCompany||'', svcCarrierType:d.svcCarrierType||'', contractLength: d.contractLength ? String(d.contractLength) : ''}; });
+}
 // renamed plans also learn from sales recorded under their old name
 const POSTPAID_PLAN_ALIASES = {'5G EASY L':['5G PLAN A'], '5G EASY XL':['5G PLAN B']};
 function learnedPlanDefaults(planName){
@@ -531,6 +575,7 @@ function learnedPlanDefaults(planName){
 }
 function autoFillPostpaidFromPlan(prefix, planName){
   if(!prefix || !planName) return;
+  applyPlanConfig();
   const fixed = POSTPAID_PLAN_DEFAULTS[planName];
   const d = fixed || learnedPlanDefaults(planName);
   const fields = [

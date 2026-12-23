@@ -12,6 +12,7 @@ const NAV_ITEMS = [
   // (Orders page retired 2026-11-11 — Sheet View lists every plan; other services and edits live in each customer's profile)
   {key:'reports', icon:'chart', label:'nav.reports'},
   {key:'templates', icon:'printer', label:'nav.templates'},
+  {key:'plans', icon:'tag', label:'nav.plans'},
   {key:'io', icon:'cloud', label:'nav.io'},
 ];
 const ICONS = {
@@ -24,6 +25,7 @@ const ICONS = {
   cloud:'<path d="M7 18a4 4 0 010-8 5 5 0 019.6-1.5A3.5 3.5 0 0117.5 15H17M9 18h8" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
   printer:'<path d="M7 8V4h10v4M7 17h10v4H7v-4zM5 8h14a2 2 0 012 2v5h-3M5 15H2v-5a2 2 0 012-2h0" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linejoin="round" stroke-linecap="round"/>',
   sheet:'<rect x="4" y="4" width="16" height="16" rx="2" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="M4 10h16M9 4v16" stroke="currentColor" stroke-width="1.6"/>',
+  tag:'<path d="M3 12V4h8l10 10-8 8L3 12z" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linejoin="round"/><circle cx="7.5" cy="8.5" r="1.4" fill="currentColor"/>',
   snow:'<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9 4.5l3 2 3-2M9 19.5l3-2 3 2" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
   sparkle:'<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/><path d="M19 15l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7.7-2z" stroke="currentColor" stroke-width="1.2" fill="none" stroke-linejoin="round"/>',
 };
@@ -93,6 +95,7 @@ function renderPage(page){
   if(page==='ai') renderAIPage();
   if(page==='reminders') renderReminders();
   if(page==='freeze') renderFreezePage();
+  if(page==='plans') renderPlansPage();
   if(page==='reports') renderReports();
   if(page==='daily') renderDailyClosing();
   if(page==='templates') renderTemplates();
