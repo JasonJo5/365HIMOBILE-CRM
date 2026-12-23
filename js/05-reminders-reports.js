@@ -1889,7 +1889,7 @@ function openPlanModal(name){
   const plan = name ? allPostpaidPlans().find(p=> p.name===name) : null;
   const d = (plan && plan.defaults) || {};
   const used = plan ? (planUseCounts().any[plan.name.toUpperCase()]||0) : 0;
-  const nameLocked = !!plan && (plan.builtin || used>0);
+  const nameLocked = false; // any plan can be renamed; customers on it are renamed with it
   let ov = document.getElementById('planOverlay');
   if(!ov){ ov = document.createElement('div'); ov.className = 'overlay'; ov.id = 'planOverlay'; document.body.appendChild(ov); }
   const sel = (id, opts, val, blank)=> `<select id="${id}" class="pl-input"><option value="">${blank}</option>${opts.map(o=> `<option value="${escapeHtml(String(o))}"${String(o)===String(val||'')?' selected':''}>${escapeHtml(String(o))}${id==='plContract'?(zh?' 天':' days'):''}</option>`).join('')}</select>`;
@@ -1900,7 +1900,7 @@ function openPlanModal(name){
       <div class="pl-form">
         <div class="form-field pl-full"><label>${zh?'套餐名称':'Plan name'}</label>
           <input id="plName" class="pl-input" value="${plan?escapeHtml(plan.name):''}" placeholder="${zh?'例如 5G EASY S':'e.g. 5G EASY S'}" ${nameLocked?'disabled':''} autocomplete="off">
-          ${nameLocked?`<div class="pl-hint">${zh?'已有客户使用这个名称，所以不能改名':'Customers are on this name, so it can\'t be renamed'}</div>`:''}</div>
+          ${used?`<div class="pl-hint">${zh?`改名后，${used} 条客户记录（现在和以前的）也会一起改成新名称`:`If you rename it, the ${used} customer record${used>1?'s':''} on this plan (current and past) change to the new name too`}</div>`:''}</div>
         <div class="form-field pl-full"><label>${zh?'月费（₩）':'Monthly price (₩)'}</label>
           <input id="plFee" class="pl-input" type="number" min="0" step="10" value="${plan?plan.fee:''}" placeholder="22000"></div>
         <div class="form-field"><label>${zh?'公司':'Company'}</label>${sel('plCompany', POSTPAID_COMPANIES, d.company, none)}</div>
@@ -1927,14 +1927,23 @@ function openPlanModal(name){
     const clash = allPostpaidPlans().find(p=> p.name.toUpperCase()===newName.toUpperCase() && (!plan || p.name!==plan.name));
     if(clash) return err(zh?`已经有「${clash.name}」这个套餐了`:`There's already a plan called "${clash.name}"`);
     const cfg = planConfig();
+    const renaming = !!plan && newName!==plan.name;
+    if(renaming && used && !confirm(zh ? `把「${plan.name}」改名为「${newName}」？\n${used} 条客户记录也会改成新名称。` : `Rename "${plan.name}" to "${newName}"?\n${used} customer record${used>1?'s':''} on this plan will change to the new name too.`)) return;
     if(!plan){
       cfg.added.push(Object.assign({name:newName, fee}, defs));
     } else if(plan.builtin){
-      cfg.fees[plan.name] = fee; cfg.defaults[plan.name] = defs;
+      if(renaming){ if(newName===plan.origName) delete cfg.renamed[plan.origName]; else cfg.renamed[plan.origName] = newName; }
+      delete cfg.fees[plan.name]; delete cfg.defaults[plan.name];
+      cfg.fees[newName] = fee; cfg.defaults[newName] = defs;
     } else {
       const a = cfg.added.find(p=> p.name===plan.name);
-      if(a){ Object.assign(a, {name: nameLocked ? plan.name : newName, fee}, defs);
-        if(!nameLocked && newName!==plan.name){ cfg.hidden = cfg.hidden.map(x=> x===plan.name ? newName : x); } }
+      if(a) Object.assign(a, {name:newName, fee}, defs);
+    }
+    if(renaming){
+      cfg.hidden = cfg.hidden.map(x=> x===plan.name ? newName : x);
+      // every customer record on the old name (current and past) moves to the new name
+      const old = plan.name.toUpperCase();
+      DB.services.forEach(s=>{ if(s.type==='postpaid' && String(s.plan||'').trim().toUpperCase()===old) s.plan = newName; });
     }
     savePlanConfig(cfg);
     close(); toast(plan ? (zh?'套餐已更新':'Plan updated') : (zh?`已添加 ${newName}`:`${newName} added`));

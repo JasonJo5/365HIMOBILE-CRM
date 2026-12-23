@@ -526,8 +526,8 @@ function planConfig(){
   try{
     const raw = typeof DB!=='undefined' && DB && DB.reminderState && DB.reminderState['cfg:postpaidPlans'];
     const c = raw ? (typeof raw==='string' ? JSON.parse(raw) : raw) : {};
-    return {added: Array.isArray(c.added)?c.added:[], fees: c.fees||{}, defaults: c.defaults||{}, hidden: Array.isArray(c.hidden)?c.hidden:[]};
-  }catch(e){ return {added:[], fees:{}, defaults:{}, hidden:[]}; }
+    return {added: Array.isArray(c.added)?c.added:[], fees: c.fees||{}, defaults: c.defaults||{}, hidden: Array.isArray(c.hidden)?c.hidden:[], renamed: c.renamed||{}};
+  }catch(e){ return {added:[], fees:{}, defaults:{}, hidden:[], renamed:{}}; }
 }
 function savePlanConfig(cfg){
   DB.reminderState = DB.reminderState || {};
@@ -542,8 +542,9 @@ function allPostpaidPlans(){
     .concat(cfg.added.filter(p=> p && p.name).map(p=> ({...p, builtin:false})));
   return list.map(p=>{
     const own = p.builtin ? BUILTIN_PLAN_DEFAULTS[p.name] : {company:p.company||'', partnerCompany:p.partnerCompany||'', svcCarrierType:p.svcCarrierType||'', contractLength:p.contractLength?String(p.contractLength):''};
-    return {name:p.name, builtin:p.builtin, fee: cfg.fees[p.name]!=null ? Number(cfg.fees[p.name])||0 : Number(p.fee)||0,
-      hidden: cfg.hidden.includes(p.name), defaults: cfg.defaults[p.name] || own || null};
+    const name = p.builtin ? (cfg.renamed[p.name] || p.name) : p.name; // built-in plans can be renamed too
+    return {name, origName:p.name, builtin:p.builtin, fee: cfg.fees[name]!=null ? Number(cfg.fees[name])||0 : Number(p.fee)||0,
+      hidden: cfg.hidden.includes(name), defaults: cfg.defaults[name] || own || null};
   });
 }
 function applyPlanConfig(){
