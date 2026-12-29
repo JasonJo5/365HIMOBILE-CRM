@@ -1152,6 +1152,53 @@ def run(b):
     check("no script errors in early recharge", not errs, errs[:3])
     ctx.close()
 
+    print("Time of a sale: saved by itself on prepaid, recharge and postpaid")
+    api_seed(seed)
+    ctx, pg, errs = open_app(b, seed, server=True)
+    pg.evaluate("""()=>{ const A=n=>addDaysISO(todayISO(),n);
+        DB.customers.push({id:'tm1', name:'TIME PREPAID', phone:'010-3030-4040', dob:'1995-01-01', subType:'prepaid', carrierType:'LGU알뜰폰'});
+        DB.services.push({id:'tm1s', customerId:'tm1', type:'prepaid', isActive:true, plan:'30일', activationDate:A(-35), durationDays:30, expiryDate:A(-5), price:36000, sellingPrice:36000, paymentMethod:'cash', company:'freeT', svcCarrierType:'LGU알뜰폰'});
+        saveDB(DB); }""")
+    pg.evaluate("window.__t0 = saleStampNow()")
+    pg.evaluate("openPrepaidAssignModal('tm1', 'recharge')"); pg.wait_for_timeout(150)
+    pg.click("#savePrepaidAssignBtn"); pg.wait_for_timeout(250)
+    r = pg.evaluate("""()=>{ const s = activeSubscriptionFor('tm1'), v = DB.reminderState['at:'+s.id];
+        return {ok: v>=window.__t0 && v<=saleStampNow(), v, time: saleTimeOf(s), id: s.id, leak: '_at' in s, old: 'at:tm1s' in DB.reminderState, body: document.getElementById('detailBody').textContent}; }""")
+    check("a recharge saves the time by itself and the profile shows it", r["ok"] and r["time"] and r["time"] in r["body"] and not r["leak"], [r["v"], r["time"], r["leak"]])
+    check("a plan from before has no time and gets none", not r["old"], r["old"])
+    rc = r["id"]
+    # postpaid through the real form
+    pg.evaluate("closeAllModals(); openNewPostpaidModal()"); pg.wait_for_timeout(200)
+    pg.fill("#pc_name", "TIME POSTPAID")
+    pg.evaluate("document.getElementById('pc_workType_group').dataset.selected='신규가입'; document.getElementById('savePostpaidCustomerBtn').click()"); pg.wait_for_timeout(250)
+    r = pg.evaluate("(()=>{ const c = DB.customers.find(x=>/TIME POSTPAID/i.test(x.name)); const s = c && activeSubscriptionFor(c.id); return s && {type:s.type, time:saleTimeOf(s)}; })()")
+    check("a new postpaid customer saves the time too", r and r["type"] == "postpaid" and r["time"], r)
+    # correcting it in Edit
+    pg.evaluate(f"closeAllModals(); openOrderModal(getService('{rc}'))"); pg.wait_for_timeout(100)
+    shown = pg.evaluate("document.getElementById('o_saleTime').value")
+    pg.fill("#o_saleTime", "09:05"); pg.evaluate("saveOrderFromForm()"); pg.wait_for_timeout(200)
+    r = pg.evaluate(f"saleTimeOf(getService('{rc}'))")
+    check("Edit shows the time and a typed time is saved", shown and r == "09:05", [shown, r])
+    # Closing: time in 'Who today'; a plan without a time shows a dash
+    pg.evaluate("closeAllModals(); DB.services.push({id:'tmx', customerId:'c1', type:'prepaid', isActive:false, plan:'60일', activationDate:todayISO(), durationDays:60, expiryDate:addDaysISO(todayISO(),60), price:1000, sellingPrice:1000, paymentMethod:'cash'})")
+    r = pg.evaluate("(()=>{ const d = document.createElement('div'); d.innerHTML = dcWhoListHtml(todayISO()); const row = n=> [...d.querySelectorAll('.dc-wr')].find(x=>x.querySelector('.nm b').textContent===n)?.querySelector('.tm').textContent; return [row('TIME PREPAID'), row('TEST CUSTOMER 1')]; })()")
+    check("Closing lists the time of each sale, a dash when none was saved", r == ["09:05", "—"], r)
+    pg.evaluate("DB.services = DB.services.filter(s=>s.id!=='tmx')")
+    # date moved to another day: the time is no longer claimed for that day
+    pg.evaluate(f"openOrderModal(getService('{rc}'))"); pg.wait_for_timeout(100)
+    pg.evaluate("(()=>{ const e = document.getElementById('o_activationDate'); e.value = addDaysISO(todayISO(),-2); e.dispatchEvent(new Event('input',{bubbles:true})); })()")
+    blank = pg.evaluate("document.getElementById('o_saleTime').value"); pg.evaluate("saveOrderFromForm()"); pg.wait_for_timeout(200)
+    r = pg.evaluate(f"[saleTimeOf(getService('{rc}')), saleEnteredText(getService('{rc}'))]")
+    check("moved to an earlier day: no time claimed for that day, shown as 'Entered <day> <time>'", blank == "" and r[0] == "" and r[1].startswith("Entered") and r[1].endswith("09:05"), [blank, r])
+    imp = pg.evaluate("(()=>{ const s = setActiveSubscription('c2', {type:'prepaid', activationDate:todayISO(), durationDays:30, _at:''}, 'new'); return ['at:'+s.id in DB.reminderState, '_at' in s]; })()")
+    check("a plan from an Excel import gets no made-up time", imp == [False, False], imp)
+    pg.evaluate("saveDB(DB)"); pg.wait_for_timeout(1500)
+    ctx2, pg2, errs2 = open_app(b, seed, server=True)
+    r = pg2.evaluate(f"DB.reminderState['at:{rc}']||''")
+    check("the time reaches the server and another computer", r.endswith("T09:05"), r)
+    check("no script errors with the sale time", not errs and not errs2, (errs + errs2)[:3])
+    ctx2.close(); ctx.close()
+
     print("Plans page: add / edit / hide postpaid plans")
     ctx, pg, errs = open_app(b, seed)
     pg.evaluate("goTo('plans')"); pg.wait_for_timeout(200)
