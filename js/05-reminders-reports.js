@@ -1317,7 +1317,7 @@ function restoreOwnExportSheet(sheetName, rows){
       discountMonths: Number(row['DISCOUNT MONTHS'])||0, sellingPrice:0, cost:0, received:0,
       commission:0, paymentMethod:'', firstMonthPayment:0, activationFee:0, simFee:0, discount:0,
     };
-    setActiveSubscription(cust.id, svcData, 'new');
+    setActiveSubscription(cust.id, {...svcData, _at:''}, 'new'); // a file has no time of sale
     added++;
   });
   return added;
@@ -1750,7 +1750,7 @@ function importRowsIntoDB(rows, sheetName, subTypeChoice, skipDupes){
           activationFee:0, simFee:0,
         };
       }
-      setActiveSubscription(cust.id, svcData, 'new');
+      setActiveSubscription(cust.id, {...svcData, _at:''}, 'new'); // a file has no time of sale
     }
     added++;
   });

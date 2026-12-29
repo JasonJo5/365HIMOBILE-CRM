@@ -2109,3 +2109,9 @@ html[data-theme="dark"] .fz-cs.on.pending{background:rgba(217,119,6,.2);color:#F
 .pl-tab.on{background:var(--blue);border-color:var(--blue);color:#fff;}
 .pl-tab .n{font-size:12px;opacity:.75;margin-left:4px;}
 .pl-row.pl-row-pre{grid-template-columns:minmax(170px,1.1fr) 130px minmax(220px,1.6fr) 110px minmax(200px,auto);}
+/* time of a sale: profile, plan history, Closing */
+.sale-time{font-weight:700;color:var(--text-soft);font-variant-numeric:tabular-nums;white-space:nowrap}
+.sale-entered{font-size:11.5px;margin-top:2px}
+.dc-wr{grid-template-columns:44px minmax(0,1.2fr) minmax(0,1.4fr) 128px 100px}
+.dc-wr .tm{color:var(--text-soft);font-weight:700;font-variant-numeric:tabular-nums}
+@media (max-width:720px){.dc-wr{grid-template-columns:44px 1fr auto}}

@@ -833,7 +833,7 @@ function profileActivePlanHtml(s, c){
     ${s.expiryDate ? `${tiles}${prev}${carryNote}<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;flex-wrap:wrap;">
       <div>
         <div class="muted" style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;">${t('detail.planStarted')}</div>
-        <div style="font-size:15px;font-weight:800;">${fmtDateHuman(s.activationDate)}</div>
+        <div style="font-size:15px;font-weight:800;">${fmtDateHuman(s.activationDate)}${saleTimeHtml(s)}</div>${saleEnteredHtml(s)}
       </div>
       <div style="flex:1;text-align:center;color:var(--text-soft);font-size:13px;">→</div>
       <div style="text-align:right;">
@@ -1322,7 +1322,7 @@ function serviceCardHtml(s, customer){
     ${s.expiryDate?`<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;flex-wrap:wrap;">
       <div>
         <div class="muted" style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;">${t('detail.planStarted')}</div>
-        <div style="font-size:15px;font-weight:800;">${fmtDateHuman(s.activationDate)}</div>
+        <div style="font-size:15px;font-weight:800;">${fmtDateHuman(s.activationDate)}${saleTimeHtml(s)}</div>${saleEnteredHtml(s)}
       </div>
       <div style="flex:1;text-align:center;color:var(--text-soft);font-size:13px;">→</div>
       <div style="text-align:right;">
@@ -1356,7 +1356,7 @@ function historyItemHtml(s){
         ${s.isActive ? '' : `<button class="btn btn-sm btn-ghost hist-del" data-del-plan="${s.id}" title="${LANG==='zh'?'删除这条历史':'Delete this plan from the history'}" aria-label="${LANG==='zh'?'删除':'Delete'}">${uiIcon('trash')}</button>`}
       </div>
     </div>
-    <div class="muted" style="font-size:12px;margin-top:8px;font-weight:600;">${fmtDateHuman(s.activationDate)} → ${fmtDateHuman(s.endedAt||s.expiryDate)}</div>
+    <div class="muted" style="font-size:12px;margin-top:8px;font-weight:600;">${fmtDateHuman(s.activationDate)}${saleTimeHtml(s)} → ${fmtDateHuman(s.endedAt||s.expiryDate)}</div>${saleEnteredHtml(s)}
     <div class="kv-grid" style="margin-top:10px;">
       <div><div class="k">${t('f.sellingPrice')}</div><div class="v">${fmtWon(s.sellingPrice||s.monthlyFee)}</div></div>
       <div><div class="k">${t('f.cancelReason')}</div><div class="v">${reasonLabel}</div></div>
@@ -1412,6 +1412,8 @@ function openOrderModal(service, presetCustomerId){
   document.getElementById('o_number').value = service?.number || '';
   document.getElementById('o_simType').value = service?.simType || 'physical';
   document.getElementById('o_activationDate').value = service?.activationDate || todayISO();
+  delete document.getElementById('o_saleTime').dataset.typed;
+  updateOrderTimeField();
   document.getElementById('o_durationDays').value = service?.durationDays ?? '';
   document.getElementById('o_expiryDate').value = service?.expiryDate || '';
   document.getElementById('o_status').value = service?.status || 'active';
@@ -1464,6 +1466,7 @@ function updateOrderTypeUI(){
   const type = document.getElementById('o_type').value;
   const isPostpaid = type === 'postpaid';
   const isPrepaid = type === 'prepaid';
+  document.getElementById('o_saleTimeField').style.display = (isPostpaid || isPrepaid) ? '' : 'none';
   document.getElementById('o_planDurationField').style.display = isPostpaid ? '' : 'none';
   document.getElementById('o_companyField').style.display = isPostpaid ? '' : 'none';
   document.getElementById('o_partnerCompanyField').style.display = isPostpaid ? '' : 'none';
@@ -1485,6 +1488,25 @@ function updateOrderTypeUI(){
   document.getElementById('o_usimFeeField').style.display = isPostpaid ? '' : 'none';
   document.getElementById('o_discountPerMonthField').style.display = isPostpaid ? '' : 'none';
   document.getElementById('o_discountMonthsField').style.display = isPostpaid ? '' : 'none';
+}
+/* Time next to the date in Edit: shows the saved time while the date is the day it belongs to.
+   Moving the date to another day empties it (that day's time isn't known) unless it was typed. */
+function updateOrderTimeField(){
+  const inp = document.getElementById('o_saleTime'), hint = document.getElementById('o_saleTimeHint');
+  const svc = editingOrderId ? getService(editingOrderId) : null;
+  const asShown = svc ? {id: svc.id, activationDate: document.getElementById('o_activationDate').value} : null;
+  if(!inp.dataset.typed) inp.value = asShown ? saleTimeOf(asShown) : '';
+  hint.textContent = !svc ? (LANG==='zh' ? '不填则自动记录现在的时间' : 'Leave empty to save the time now')
+    : inp.value ? '' : saleEnteredText(asShown);
+}
+document.getElementById('o_saleTime').addEventListener('input', e=>{ e.target.dataset.typed = '1'; updateOrderTimeField(); });
+['input','change'].forEach(ev=> document.getElementById('o_activationDate').addEventListener(ev, updateOrderTimeField));
+/* the time to save: undefined = leave what is saved (or "now" for a new record) */
+function orderTimeFromForm(){
+  const inp = document.getElementById('o_saleTime'), day = document.getElementById('o_activationDate').value;
+  if(!inp.dataset.typed) return undefined;
+  if(!inp.value) return editingOrderId ? '' : undefined;
+  return isIsoDate(day) ? day+'T'+inp.value.slice(0,5) : undefined;
 }
 function applyPlanDurationToDays(){
   const days = Number(document.getElementById('o_planDuration').value) || POSTPAID_CONTRACT_DAYS[0];
@@ -1538,7 +1560,9 @@ function saveOrderFromForm(){
     discountPerMonth: type==='postpaid' ? Number(document.getElementById('o_discountPerMonth').value)||0 : 0,
     discountMonths: type==='postpaid' ? Number(document.getElementById('o_discountMonths').value)||0 : 0,
   };
+  const at = orderTimeFromForm();
   if(editingOrderId){
+    if(at!==undefined && isSubscriptionType(type)) saleStampStore(editingOrderId, at);
     // editing an existing record just corrects its details — it doesn't change which
     // subscription is active, so this never touches the isActive/history mechanism
     Object.assign(getService(editingOrderId), data);
@@ -1551,7 +1575,7 @@ function saveOrderFromForm(){
     if(prevActive){
       reason = (prevActive.type==='prepaid' && data.type==='postpaid') ? 'upgraded_to_postpaid' : 'plan_change';
     }
-    setActiveSubscription(customerId, data, reason);
+    setActiveSubscription(customerId, {...data, _at: at}, reason);
   } else {
     // porting / transfer / topup / cancel-log entries are just transactional records,
     // not competing subscriptions, so they're simply appended as before

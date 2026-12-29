@@ -133,9 +133,12 @@ function setActiveSubscription(customerId, newServiceData, reason){
   });
   const rmb = newServiceData._rmb; delete newServiceData._rmb;
   const split = newServiceData._split; delete newServiceData._split;
+  // when it was entered: now, unless typed by hand (_at: '...') or unknown, as in an Excel import (_at: '')
+  const at = newServiceData._at; delete newServiceData._at;
   const svc = { id: uid('s'), isActive:true, endedAt:null, changeReason:'new', ...newServiceData, customerId };
   if(rmb!=null) rmbStore(svc.id, rmb);
   if(split!=null) splitStore(svc.id, split);
+  if(isSubscriptionType(svc.type)) saleStampStore(svc.id, at==null ? saleStampNow() : at);
   DB.services.push(svc);
   const cust = getCustomer(customerId);
   if(cust && isSubscriptionType(svc.type)) cust.subType = svc.type;
@@ -210,6 +213,7 @@ function undoCancellation(customerId){
   if(mostRecent.expiryDate && mostRecent.expiryDate < todayISO() && mostRecent.durationDays){
     const d = new Date(); d.setDate(d.getDate()+Number(mostRecent.durationDays));
     mostRecent.activationDate = todayISO();
+    saleStampStore(mostRecent.id, saleStampNow()); // starts again today, so the time is today's too
     mostRecent.expiryDate = d.toISOString().slice(0,10);
   }
   if(isSubscriptionType(mostRecent.type)) cust.subType = mostRecent.type;

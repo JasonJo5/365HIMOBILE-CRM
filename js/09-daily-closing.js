@@ -87,7 +87,7 @@ function dcAuto(day){
         else if(k==='other'){ a.otherPayN++; a.otherPayAmt += amt; a.otherPayNames.add(String(m)); }
         else a[k] += amt;
         if(k==='rmb'){ const r = rmbOf(s); if(!split && r.yuan!=null) a.rmbY += r.yuan; else a.rmbEst = true; }
-        if(k==='cash') a.cashList.push({name: (getCustomer(s.customerId)||{}).name || '', plan: planLengthLabel(s)[1] + (split ? (LANG==='zh'?' · 部分现金':' · part cash') : ''), amt, cid: s.customerId});
+        if(k==='cash') a.cashList.push({name: (getCustomer(s.customerId)||{}).name || '', plan: planLengthLabel(s)[1] + (split ? (LANG==='zh'?' · 部分现金':' · part cash') : ''), amt, cid: s.customerId, time: saleTimeOf(s)});
         if(planLengthLabel(s)[0]==='rc' && k!=='unpaid' && k!=='other') a.rcAmt += amt;
       });
       if(planLengthLabel(s)[0]==='rc'){ const p = Number(s.price)||0; if(p===36000 || p===36300) a.rc36++; else a.rcOther++; }
@@ -238,7 +238,7 @@ function renderDailyClosing(){
     </div>
     ${(()=>{ // today's cash, one by one — to match against what's in the drawer
       const lines = [];
-      a.cashList.forEach(x=> lines.push(['+', x.amt, `<b>${escapeHtml(x.plan)}</b> · ${escapeHtml(x.name||'—')}`, 'pre', x.cid]));
+      a.cashList.forEach(x=> lines.push(['+', x.amt, `${x.time ? `<span class="sale-time">${x.time}</span> ` : ''}<b>${escapeHtml(x.plan)}</b> · ${escapeHtml(x.name||'—')}`, 'pre', x.cid]));
       d.items.filter(it=> (it.pay||'cash')==='cash' && Number(it.amount)).forEach(it=> lines.push(['+', Number(it.amount)||0, `<b>${escapeHtml(it.name||'—')}</b> × ${Number(it.qty)||1}`, 'oth']));
       d.topups.forEach(t2=>{ if(dcWho(t2)==='Store') lines.push(['−', Number(t2.amount)||0, (zh?'垫付 · 店里的钱':'Top-up · store money')+(t2.note?` · ${escapeHtml(t2.note)}`:''), 'out']); });
       return `<details class="dc-cashlist" ${lines.length ? 'open' : ''}>
@@ -300,6 +300,7 @@ function dcWhoListHtml(day){
     const dup = !skip && seen[s.customerId+'|'+s.type] > 1;
     const amt = pre ? (splitOf(s) ? paidWon(s) : dcPayKey(s.paymentMethod)==='rmb' ? rmbOf(s).won : (Number(s.sellingPrice)||0)) : ((s.actualProfit ? Number(s.actualProfit) : Number(s.expectedProfit))||0);
     return `<div class="dc-wr ${dup?'dup':''} ${skip?'skip':''}" data-open-customer="${s.customerId}" title="${zh?'打开客户':'Open customer'}">
+      <span class="tm" title="${escapeHtml(saleTimeOf(s) ? '' : (saleEnteredText(s) || (zh?'没有记录时间':'No time saved')))}">${saleTimeOf(s) || '—'}</span>
       <span class="nm"><b>${escapeHtml(c.name||'—')}</b>${c.phone?`<small>${escapeHtml(c.phone)}</small>`:''}</span>
       <span class="pl ${pre && planLengthLabel(s)[0]==='rc' ? 'rc' : ''}">${escapeHtml(plan)} ${tag(s)} ${dup?`<span class="dc-tag warn">${zh?'同一客户两次':'Same customer twice'}</span>`:''}</span>
       <span class="py">${pre ? payTag(s) : ''}</span>
