@@ -280,6 +280,48 @@ def run(b):
 
     pg.evaluate("closeAllModals(); Object.assign(DB, JSON.parse(__dbKeep)); saveDB(DB)")   # back to the test data as it was
 
+    print("New customer starts with no company")
+    pg.evaluate("(()=>{ closeAllModals(); const c = DB.customers.find(c=>{const a=activeSubscriptionFor(c.id); return a && a.type==='prepaid' && a.company;}); openCustomerDetail(c.id); })()")
+    pick = "['p3_company_group','p3_svcCarrierType_group'].flatMap(i=>[document.getElementById(i).dataset.selected||'', (document.getElementById(i+'_mirror')||{value:''}).value])"
+    pg.click("text=Edit profile"); pg.wait_for_timeout(300); edited = pg.evaluate(pick)
+    pg.evaluate("closeAllModals()"); pg.click("#btnNewCustomerTop"); pg.click("#chooseTypePrepaid"); pg.wait_for_timeout(300); fresh = pg.evaluate(pick)
+    check("after editing a customer, New customer has no company or carrier filled in", edited[0] and edited[2] and fresh == [""] * 4, (edited, fresh))
+    pg.evaluate("closeAllModals()")
+
+    print("Recharge starts from the customer's own company")
+    rcg = pg.evaluate("""(()=>{ const cs = DB.customers.filter(c=>{const a=activeSubscriptionFor(c.id); return a && a.type==='prepaid';}).slice(0,3);
+        const want = [['스마텔SMS','SKT알뜰폰'],['프리티Free T','LGU알뜰폰'],['','']], out = [];
+        const sel = id => document.getElementById(id).dataset.selected || '';
+        const now = () => [sel('pa_company_group'), sel('pa_svcCarrierType_group')];
+        cs.forEach((c,i)=>{ const a = activeSubscriptionFor(c.id); a.company = want[i][0]; a.svcCarrierType = want[i][1]; });
+        for(const mode of ['recharge','to_prepaid']) cs.forEach(c=>{ openPrepaidAssignModal(c.id, mode); out.push(now()); closeAllModals(); });
+        // a choice made by hand stays when the plan length is changed
+        openPrepaidAssignModal(cs[0].id, 'to_prepaid');
+        document.querySelector('#pa_company_group [data-val="모빙Mobing"]').click();
+        document.querySelector('#pa_prepaidPlan_group [data-val="60"]').click();
+        return new Promise(r=>setTimeout(()=>{ out.push(now()); r(out); }, 50)); })()""")
+    own = [["스마텔SMS", "SKT알뜰폰"], ["프리티Free T", "LGU알뜰폰"], ["", ""]]
+    check("Recharge shows each customer's own company and carrier, not the last customer's", rcg[:6] == own + own, rcg)
+    kept = pg.evaluate("""(()=>{ closeAllModals(); const out = {}, sel = id => document.getElementById(id).dataset.selected || '';
+        const pre = DB.customers.find(c=>{const a=activeSubscriptionFor(c.id); return a && a.type==='prepaid';}), post = DB.customers.find(c=>{const a=activeSubscriptionFor(c.id); return a && a.type==='postpaid';});
+        const act = c => activeSubscriptionFor(c.id);
+        for(const co of ['프리티Free T','OLD NAME']){ const r = out[co] = [];
+          act(pre).company = co; act(pre).svcCarrierType = 'SKT알뜰폰';
+          openOrderModal(act(pre)); saveOrderFromForm(); r.push(act(pre).company);               // Edit on the plan
+          openCustomerModal(getCustomer(pre.id)); saveCustomerFromForm(); r.push(act(pre).company);  // Edit profile
+          openPrepaidAssignModal(pre.id, 'recharge'); document.getElementById('savePrepaidAssignBtn').click(); r.push(act(pre).company);
+          act(pre).company = ''; openPrepaidAssignModal(pre.id, 'recharge'); r.push(sel('pa_company_group')); closeAllModals(); act(pre).company = co; // blank on this plan: the plan before
+          openOrderModal(null, pre.id); r.push(document.getElementById('o_company').value); closeAllModals(); }   // Add service
+        act(post).company = 'Media'; openOrderModal(act(post)); saveOrderFromForm(); out.post = [act(post).company];
+        openCustomerModal(getCustomer(post.id)); autoFillPostpaidFromPlan('pe', '5G EASY L'); out.post.push(sel('pe_company_group')); closeAllModals();
+        openChangeSubModal(post.id, 'plan_change'); autoFillPostpaidFromPlan('cs', '5G EASY L'); out.post.push(sel('cs_company_group')); closeAllModals();
+        openChangeSubModal(pre.id, 'to_postpaid'); autoFillPostpaidFromPlan('cs', '5G EASY L'); out.toPost = sel('cs_company_group'); closeAllModals();
+        return out; })()""")
+    check("editing, recharging or adding a plan keeps the company the customer had", kept ==
+          {"프리티Free T": ["프리티Free T"] * 5, "OLD NAME": ["OLD NAME"] * 5, "post": ["Media"] * 3, "toPost": "청춘"}, kept)
+    check("a company picked by hand stays when the plan length changes", rcg[6:] == [["모빙Mobing", "SKT알뜰폰"]], rcg)
+    pg.evaluate("closeAllModals(); Object.assign(DB, JSON.parse(__dbKeep)); saveDB(DB)")
+
     print("Date typing")
     pg.evaluate("closeAllModals(); openCustomerModal && openCustomerModal()") if pg.evaluate("typeof openCustomerModal==='function'") else None
     dmax = pg.evaluate("[...document.querySelectorAll('input[type=date]')].every(i=>i.max==='9999-12-31')")

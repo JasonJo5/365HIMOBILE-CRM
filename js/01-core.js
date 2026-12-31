@@ -642,6 +642,8 @@ function autoFillPostpaidFromPlan(prefix, planName){
   fields.forEach(([key, gid, opts, title])=>{
     const el = document.getElementById(gid);
     if(!el) return;
+    // an existing postpaid customer keeps the company they have when their plan is changed
+    if(key==='company' && el.dataset.selected && !el.dataset.auto && (prefix==='pe' || (prefix==='cs' && changeSubMode==='plan_change'))) return;
     let val = d ? d[key] : '';
     if(key==='contractLength' && val && frozenExtra){
       // 375 isn't one of the tiles, but the tile group keeps any selected value — it's saved as-is
