@@ -261,6 +261,13 @@ def run(b):
         const r = [set(70).eligible, set(172).eligible, set(400).eligible];
         a.activationDate = keep[0]; a.expiryDate = keep[1]; return r; })()""")
     check("extension has no end date (70, 172, 400 days after the plan ended)", lim == [True, True, True], lim)
+    # 스마텔 opens on day 91, every other company on day 93
+    sm = pg.evaluate("""(()=>{ const c = DB.customers.find(c=>extensionInfo(c.id).show), a = activeSubscriptionFor(c.id), keep = [a.activationDate, a.expiryDate, a.company];
+        const at = (co, day) => { a.company = co; a.activationDate = addDaysISO(todayISO(), -day); a.expiryDate = addDaysISO(a.activationDate, 90); closeAllModals(); openCustomerDetail(c.id);
+          const b = document.getElementById('btnExtension'); return b.disabled ? (b.title.match(/day \\d+/)||[''])[0] : 'on'; };
+        const r = [at('스마텔SMS',90), at('스마텔SMS',91), at('프리티Free T',92), at('프리티Free T',93), at('벨류컨SMT',92), at('',92)];
+        [a.activationDate, a.expiryDate, a.company] = keep; closeAllModals(); return r; })()""")
+    check("스마텔 can extend from day 91, other companies from day 93", sm == ["day 91", "on", "day 93", "on", "day 93", "day 93"], sm)
     if elig:
         before = pg.evaluate(f"(a=>({{num:a.number, sim:a.simType||'physical'}}))(activeSubscriptionFor('{elig}'))")
         pg.evaluate(f"closeAllModals(); openCustomerDetail('{elig}')"); pg.wait_for_timeout(150)
