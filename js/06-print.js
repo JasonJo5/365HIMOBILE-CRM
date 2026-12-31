@@ -53,9 +53,11 @@ function resolveMergeValue(key, customer, service, customText){
   if(!key) return ''; // a field with no data chosen yet prints blank instead of breaking the preview
   if(key==='custom.text') return customText || '';
   if(key==='store.name') return '365Himobile';
-  if(key==='today.date') return todayISO();
+  // a freeze form prints its own form date (the day of the freeze, or the date staff chose)
+  const today = service && service._freeze ? freezeFormDate(service._freeze) : todayISO();
+  if(key==='today.date') return today;
   if(key==='customer.dobShort') return toYYMMDD(customer?.dob);
-  if(key==='today.year' || key==='today.month' || key==='today.day'){ const d = todayISO(); return key==='today.year' ? d.slice(0,4) : (key==='today.month' ? d.slice(5,7) : d.slice(8,10)); }
+  if(key==='today.year' || key==='today.month' || key==='today.day'){ const d = today; return key==='today.year' ? d.slice(0,4) : (key==='today.month' ? d.slice(5,7) : d.slice(8,10)); }
   if(key==='customer.phoneDash'){ const x = String(customer?.phone||'').replace(/\D/g,''); return x.length===11 ? `${x.slice(0,3)}-${x.slice(3,7)}-${x.slice(7)}` : (x.length===10 ? `${x.slice(0,3)}-${x.slice(3,6)}-${x.slice(6)}` : String(customer?.phone||'')); }
   if(key.startsWith('freeze.')){
     // only on a freeze form print (the freeze is passed along on the plan as _freeze)
@@ -828,6 +830,10 @@ function freezeTemplateFor(svc){
   const list = getFreezeTemplates();
   return list.find(tp=> norm(tp.carrier)===p) || list.find(tp=> norm(tp.carrier) && (norm(tp.carrier).includes(p) || p.includes(norm(tp.carrier)))) || null;
 }
+/* Date printed on the freeze form (신청일자): the date staff chose (f.formDate), otherwise the
+   day the freeze was saved in the CRM. Very old freezes without that day use today. */
+function freezeDefaultFormDate(f){ const d = String((f && f.createdAt)||'').slice(0,10); return isIsoDate(d) ? d : todayISO(); }
+function freezeFormDate(f){ return f && isIsoDate(f.formDate) ? f.formDate : freezeDefaultFormDate(f); }
 /* Pop-up: pick the form, see it filled in, Print (or Save as PDF from the print window). */
 function openFreezeFormModal(svcId, key){
   const zh = LANG==='zh';
@@ -852,6 +858,11 @@ function openFreezeFormModal(svcId, key){
         <span class="muted" style="font-size:12px;">${auto ? (zh?`按合作公司 ${escapeHtml(svc.partnerCompany)} 自动选择`:`Picked for partner ${escapeHtml(svc.partnerCompany)}`) : (zh?'没有对应合作公司的表格，请选择':'No form for this partner company — choose one')}</span>
         <button type="button" class="btn btn-sm btn-ghost" id="ffEditTpl" style="margin-left:auto;">${zh?'编辑这个模板':'Edit this template'}</button>
       </div>
+      <div class="ff-bar ff-date">
+        <label for="ffDate">${zh?'表格日期（신청일자）':'Date on the form (신청일자)'}</label>
+        <input type="date" id="ffDate" min="2000-01-01" max="9999-12-31" value="${freezeFormDate(f)}">
+        <button type="button" class="btn btn-sm btn-ghost" id="ffDateReset">${zh?'改回暂停当天':'Use the freeze day'} · ${fmtDateHuman(freezeDefaultFormDate(f))}</button>
+      </div>
       <div class="ff-preview"><div class="ff-scale" id="ffPage"></div></div>
     </div>
     <div class="modal-foot"><span class="muted" style="font-size:12px;margin-right:auto;">${zh?'要保存成 PDF：打印窗口里选「另存为 PDF」':'To save it: choose "Save as PDF" in the print window'}</span>
@@ -860,6 +871,20 @@ function openFreezeFormModal(svcId, key){
   const draw = ()=>{ ov.querySelector('#ffPage').innerHTML = buildPrintPageHtml(tpl, c, svcF, true); };
   ov.querySelectorAll('[data-ff]').forEach(b=> b.addEventListener('click', ()=>{
     tpl = getTemplate(b.getAttribute('data-ff')) || tpl; ov.querySelectorAll('[data-ff]').forEach(x=> x.classList.toggle('active', x===b)); draw(); }));
+  // the chosen date is kept on the freeze, so printing the form again gives the same date
+  const dateIn = ov.querySelector('#ffDate'), dateReset = ov.querySelector('#ffDateReset');
+  const setFormDate = v=>{
+    const custom = isIsoDate(v) && v>='2000-01-01' && v!==freezeDefaultFormDate(f) ? v : ''; // half-typed years don't count
+    dateReset.style.display = custom ? '' : 'none';
+    if((f.formDate||'')===custom) return;
+    // look it up again: a sync may have replaced the saved data while this pop-up is open
+    const live = findFreeze(DB.services.find(s=> s.id===svcId), key);
+    [f, live].forEach(x=>{ if(x){ if(custom) x.formDate = custom; else delete x.formDate; } });
+    saveDB(DB); draw();
+  };
+  dateIn.addEventListener('change', ()=> setFormDate(dateIn.value));
+  dateReset.addEventListener('click', ()=>{ dateIn.value = freezeDefaultFormDate(f); setFormDate(''); });
+  setFormDate(f.formDate);
   const close = ()=> ov.classList.remove('show');
   ov.querySelectorAll('[data-ff-close]').forEach(b=> b.addEventListener('click', close));
   ov.onclick = e=>{ if(e.target===ov) close(); };

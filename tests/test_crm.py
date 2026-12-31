@@ -1071,6 +1071,24 @@ def run(b):
     check("freeze form: KTSKY partner opens the KT skylife form, filled with name, birthday and dates", "freeze-ktsky.jpg" in ff["bg"] and "FREEZE TEST" in ff["text"] and "050227" in ff["text"] and " ~ " in ff["text"] and ff["active"] == "KTSKY", ff)
     check("freeze form: KTM -> M mobile, KTSKY -> skylife, other partners -> choose", ff["pick"] == ["tpl_freeze_ktm", "tpl_freeze_ktsky", None] and "freeze-ktm.jpg" in ff2, [ff["pick"], ff2])
     check("freeze form: Print puts the filled form on the page; both form images are in the CRM", "FREEZE TEST" in printed and imgs == [200, 200], [printed[:60], imgs])
+    # the date on the form: the day of the freeze by default, any other date can be chosen and is kept
+    ffd = pg.evaluate("""()=>{
+        const f = findFreeze(activeSubscriptionFor('fzc'), activeSubscriptionFor('fzc').freezes[0].id);
+        const svcId = activeSubscriptionFor('fzc').id, key = freezeKey(f), inp = ()=> document.getElementById('ffDate');
+        const day = ()=>{ const c = getCustomer('fzc'), s = {_freeze:f}; return ['year','month','day'].map(k=> resolveMergeValue('today.'+k, c, s)).join('-'); };
+        const set = v=>{ inp().value = v; inp().dispatchEvent(new Event('change')); };
+        const out = {}, was = f.createdAt;
+        f.createdAt = '2026-03-04'; openFreezeFormModal(svcId, key); out.def = [inp().value, day()];
+        set('2027-08-19'); out.custom = [f.formDate, day(), document.querySelector('#ffPage .print-page').textContent.includes('20270819')];
+        openFreezeFormModal(svcId, key); out.again = inp().value;
+        set('0002-08-19'); out.half = day();
+        set('2027-08-19'); document.getElementById('ffDateReset').click(); out.reset = [inp().value, day(), 'formDate' in f];
+        out.other = resolveMergeValue('today.date', {}, {}) === todayISO();
+        f.createdAt = was; openFreezeFormModal(svcId, key); return out; }""")
+    check("freeze form: date is the freeze day by default; a chosen date prints and is remembered; reset goes back",
+          ffd["def"] == ["2026-03-04"] * 2 and ffd["custom"] == ["2027-08-19", "2027-08-19", True] and ffd["again"] == "2027-08-19"
+          and ffd["half"] == "2026-03-04" and ffd["reset"] == ["2026-03-04", "2026-03-04", False] and ffd["other"], ffd)
+    pg.click("#ffPick [data-ff='tpl_freeze_ktm']"); pg.wait_for_timeout(100)
     # 'Edit this template' opens the normal template editor; a change there shows on the next print
     pg.click("#ffEditTpl"); pg.wait_for_timeout(300)
     ed = pg.evaluate("({open:document.getElementById('templateEditorOverlay').classList.contains('show'), name:document.getElementById('tpl_name').value, purpose:document.getElementById('tpl_purpose').value})")
