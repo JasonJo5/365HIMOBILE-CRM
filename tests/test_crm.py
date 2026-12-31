@@ -302,6 +302,23 @@ def run(b):
         return new Promise(r=>setTimeout(()=>{ out.push(now()); r(out); }, 50)); })()""")
     own = [["스마텔SMS", "SKT알뜰폰"], ["프리티Free T", "LGU알뜰폰"], ["", ""]]
     check("Recharge shows each customer's own company and carrier, not the last customer's", rcg[:6] == own + own, rcg)
+    kept = pg.evaluate("""(()=>{ closeAllModals(); const out = {}, sel = id => document.getElementById(id).dataset.selected || '';
+        const pre = DB.customers.find(c=>{const a=activeSubscriptionFor(c.id); return a && a.type==='prepaid';}), post = DB.customers.find(c=>{const a=activeSubscriptionFor(c.id); return a && a.type==='postpaid';});
+        const act = c => activeSubscriptionFor(c.id);
+        for(const co of ['프리티Free T','OLD NAME']){ const r = out[co] = [];
+          act(pre).company = co; act(pre).svcCarrierType = 'SKT알뜰폰';
+          openOrderModal(act(pre)); saveOrderFromForm(); r.push(act(pre).company);               // Edit on the plan
+          openCustomerModal(getCustomer(pre.id)); saveCustomerFromForm(); r.push(act(pre).company);  // Edit profile
+          openPrepaidAssignModal(pre.id, 'recharge'); document.getElementById('savePrepaidAssignBtn').click(); r.push(act(pre).company);
+          act(pre).company = ''; openPrepaidAssignModal(pre.id, 'recharge'); r.push(sel('pa_company_group')); closeAllModals(); act(pre).company = co; // blank on this plan: the plan before
+          openOrderModal(null, pre.id); r.push(document.getElementById('o_company').value); closeAllModals(); }   // Add service
+        act(post).company = 'Media'; openOrderModal(act(post)); saveOrderFromForm(); out.post = [act(post).company];
+        openCustomerModal(getCustomer(post.id)); autoFillPostpaidFromPlan('pe', '5G EASY L'); out.post.push(sel('pe_company_group')); closeAllModals();
+        openChangeSubModal(post.id, 'plan_change'); autoFillPostpaidFromPlan('cs', '5G EASY L'); out.post.push(sel('cs_company_group')); closeAllModals();
+        openChangeSubModal(pre.id, 'to_postpaid'); autoFillPostpaidFromPlan('cs', '5G EASY L'); out.toPost = sel('cs_company_group'); closeAllModals();
+        return out; })()""")
+    check("editing, recharging or adding a plan keeps the company the customer had", kept ==
+          {"프리티Free T": ["프리티Free T"] * 5, "OLD NAME": ["OLD NAME"] * 5, "post": ["Media"] * 3, "toPost": "청춘"}, kept)
     check("a company picked by hand stays when the plan length changes", rcg[6:] == [["모빙Mobing", "SKT알뜰폰"]], rcg)
     pg.evaluate("closeAllModals(); Object.assign(DB, JSON.parse(__dbKeep)); saveDB(DB)")
 

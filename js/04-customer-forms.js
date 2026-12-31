@@ -196,7 +196,7 @@ function openCustomerModal(customer){
     document.getElementById('p3_activationDate').value = currentSvc.activationDate || todayISO();
     renderSimTypeTiles('p3_simType_group', currentSvc.simType || 'physical');
     updateP3FinalPricePreview();
-    const {companies, carriers} = prepaidCompanyCarrierOptionsFor(currentSvc.durationDays||90);
+    const {companies, carriers} = prepaidCompanyCarrierOptionsFor(currentSvc.durationDays||90, currentSvc.company, currentSvc.svcCarrierType);
     renderTileRadioGroup('p3_company_group', companies, companies.includes(currentSvc.company) ? currentSvc.company : '');
     renderTileRadioGroup('p3_svcCarrierType_group', carriers, carriers.includes(currentSvc.svcCarrierType) ? currentSvc.svcCarrierType : '');
     renderTileRadioGroup('p3_paymentMethod_group', PAYMENT_METHODS, PAYMENT_METHODS.includes(currentSvc.paymentMethod) ? currentSvc.paymentMethod : '');
@@ -279,8 +279,20 @@ function updateIdExpiryHint(){
    real reason 30/60/90-day plans should be more restricted than 15-day ones, and it was
    confusing staff who expected the same full set of choices no matter which plan length
    they picked, whether signing someone up new or recharging an existing customer. */
-function prepaidCompanyCarrierOptionsFor(days){
-  return {companies:PREPAID_COMPANIES, carriers:POSTPAID_CARRIER_TYPES};
+/* A company / carrier type already saved on the plan but not in the list (e.g. an imported
+   spelling) gets its own tile, so opening and saving a form never blanks or changes it. */
+function prepaidCompanyCarrierOptionsFor(days, company, carrier){
+  const keep = (list, v)=> v && !list.includes(v) ? list.concat([v]) : list;
+  return {companies:keep(PREPAID_COMPANIES, company), carriers:keep(POSTPAID_CARRIER_TYPES, carrier)};
+}
+/* the company this customer had before: the current plan's, else their latest plan of the same
+   type (prepaid / postpaid) that has one — the two types use different companies */
+function companyBefore(customerId, type){
+  const cur = activeSubscriptionFor(customerId);
+  if(cur && cur.type===type && cur.company) return cur.company;
+  const past = DB.services.filter(s=> s.customerId===customerId && s.type===type && s.company)
+    .sort((a,b)=> String(b.activationDate||'').localeCompare(String(a.activationDate||'')) || (Number(b.endedSeq)||0)-(Number(a.endedSeq)||0));
+  return past.length ? past[0].company : '';
 }
 /* prepaid is a flat one-time catalog price — auto-fill it from the selected plan, but leave
    it editable in case of a discount or special case */
@@ -288,9 +300,9 @@ function updatePrepaidPriceFromPlan(){
   const days = Number(document.getElementById('p3_prepaidPlan_group').dataset.selected)||90;
   const plan = allPrepaidPlans().find(p=>p.days===days);
   document.getElementById('p3_price').value = plan ? plan.price : '';
-  const {companies, carriers} = prepaidCompanyCarrierOptionsFor(days);
   const curCompany = document.getElementById('p3_company_group').dataset.selected;
   const curCarrier = document.getElementById('p3_svcCarrierType_group').dataset.selected;
+  const {companies, carriers} = prepaidCompanyCarrierOptionsFor(days, curCompany, curCarrier);
   renderTileRadioGroup('p3_company_group', companies, companies.includes(curCompany) ? curCompany : '');
   renderTileRadioGroup('p3_svcCarrierType_group', carriers, carriers.includes(curCarrier) ? curCarrier : '');
   refreshP3TemplateOptions();
@@ -1441,8 +1453,8 @@ function openOrderModal(service, presetCustomerId){
   // populate the company/partner/carrier dropdowns' options BEFORE assigning their value,
   // otherwise setting .value on a still-empty <select> silently does nothing
   populatePostpaidOptionSelects('o_');
-  document.getElementById('o_company').value = service?.company || '';
-  document.getElementById('o_partnerCompany').value = service?.partnerCompany || '';
+  // (Company itself is filled in by updateOrderTypeUI below: its choices depend on the type)
+  setSelectPreserving(document.getElementById('o_partnerCompany'), service?.partnerCompany || '');
   // "Carrier" and "Carrier Type" were merged into a single tile-radio field, used for both
   // prepaid and postpaid — matching the same 6-option set used everywhere else in the app
   renderTileRadioGroup('o_carrierType_group', POSTPAID_CARRIER_TYPES, service?.svcCarrierType || service?.carrier || '');
@@ -1466,6 +1478,16 @@ function openOrderModal(service, presetCustomerId){
   document.getElementById('orderModalOverlay').classList.add('show');
 }
 document.getElementById('o_type').addEventListener('change', updateOrderTypeUI);
+document.getElementById('o_customer').addEventListener('change', fillOrderCompany);
+/* Company in the Edit / Add service window: shown for prepaid too, and always starts as the
+   company saved on this plan — or, for a new one, the company the customer had before */
+function fillOrderCompany(){
+  const type = document.getElementById('o_type').value, el = document.getElementById('o_company');
+  const svc = editingOrderId ? getService(editingOrderId) : null;
+  const list = type==='prepaid' ? PREPAID_COMPANIES : POSTPAID_COMPANIES;
+  el.innerHTML = '<option value=""></option>' + list.map(v=>`<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('');
+  setSelectPreserving(el, svc && svc.type===type ? (svc.company||'') : companyBefore(document.getElementById('o_customer').value, type));
+}
 document.getElementById('o_planDuration').addEventListener('change', applyPlanDurationToDays);
 function updateOrderTypeUI(){
   const type = document.getElementById('o_type').value;
@@ -1473,7 +1495,8 @@ function updateOrderTypeUI(){
   const isPrepaid = type === 'prepaid';
   document.getElementById('o_saleTimeField').style.display = (isPostpaid || isPrepaid) ? '' : 'none';
   document.getElementById('o_planDurationField').style.display = isPostpaid ? '' : 'none';
-  document.getElementById('o_companyField').style.display = isPostpaid ? '' : 'none';
+  document.getElementById('o_companyField').style.display = (isPostpaid || isPrepaid) ? '' : 'none';
+  fillOrderCompany();
   document.getElementById('o_partnerCompanyField').style.display = isPostpaid ? '' : 'none';
   if(isPostpaid){ populatePostpaidOptionSelects('o_'); if(!orderModalOpening) applyPlanDurationToDays(); }
 
@@ -1556,7 +1579,7 @@ function saveOrderFromForm(){
     paymentMethod:document.getElementById('o_paymentMethod').value,
     commission:Number(document.getElementById('o_commission').value)||0,
     notes:document.getElementById('o_notes').value.trim(),
-    company: type==='postpaid' ? document.getElementById('o_company').value : '',
+    company: isSubscriptionType(type) ? document.getElementById('o_company').value : '',
     partnerCompany: type==='postpaid' ? document.getElementById('o_partnerCompany').value : '',
     svcCarrierType: document.getElementById('o_carrierType_group').dataset.selected || '',
     expectedProfit: type==='postpaid' ? Number(document.getElementById('o_expectedProfit').value)||0 : 0,
@@ -2360,10 +2383,10 @@ function updatePrepaidAssignPriceFromPlan(){
   const days = Number(document.getElementById('pa_prepaidPlan_group').dataset.selected)||plansForMode[0].days;
   const plan = plansForMode.find(p=>p.days===days);
   document.getElementById('pa_price').value = plan ? plan.price : '';
-  const {companies, carriers} = prepaidCompanyCarrierOptionsFor(days);
   const current = activeSubscriptionFor(prepaidAssignCustomerId);
-  const curCompany = document.getElementById('pa_company_group').dataset.selected || current?.company || '';
+  const curCompany = document.getElementById('pa_company_group').dataset.selected || companyBefore(prepaidAssignCustomerId, 'prepaid');
   const curCarrier = document.getElementById('pa_svcCarrierType_group').dataset.selected || current?.svcCarrierType || '';
+  const {companies, carriers} = prepaidCompanyCarrierOptionsFor(days, curCompany, curCarrier);
   renderTileRadioGroup('pa_company_group', companies, companies.includes(curCompany) ? curCompany : '');
   renderTileRadioGroup('pa_svcCarrierType_group', carriers, carriers.includes(curCarrier) ? curCarrier : '');
   updatePrepaidAssignFinalPricePreview();
