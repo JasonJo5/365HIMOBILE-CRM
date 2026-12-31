@@ -1958,6 +1958,8 @@ html[data-theme="dark"] .pf-freeze.soon{background:rgba(124,58,237,.12);border-c
 /* Freeze SIM form pop-up */
 .ff-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
 .ff-bar .chip-tabs{margin:0}
+.ff-date label{font-size:13px;font-weight:600}
+.ff-date input{padding:7px 10px;border:1px solid var(--border);border-radius:8px;font:inherit;font-size:13px;background:var(--card,#fff);color:inherit}
 .ff-preview{background:var(--bg);border-radius:12px;padding:12px;height:62vh;overflow:auto;display:flex;justify-content:center}
 .ff-scale{transform:scale(.8);transform-origin:top center;height:calc(297mm * .8)}
 .ff-ic{display:inline-flex;vertical-align:-2px}
