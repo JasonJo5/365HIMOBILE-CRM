@@ -962,7 +962,7 @@ function openCustomerDetail(id){
         const lab = LANG==='zh' ? '三个月续期' : '3-Month Extension';
         return ex.eligible
           ? `<button class="btn btn-ghost btn-ext" id="btnExtension" title="${LANG==='zh'?`同一号码再办一次3个月套餐（每个号码最多${EXTENSION_MAX}次，还剩${ex.left}次）`:`One more 3-month plan on the same number (max ${EXTENSION_MAX} per number, ${ex.left} left)`}">${pfBtnIcon('btnExtension')}${lab} <span class="ext-left">${ex.left}/${EXTENSION_MAX}</span></button>`
-          : `<button class="btn btn-ghost btn-ext" id="btnExtension" disabled title="${LANG==='zh'?`从第93天（${fmtDateHuman(ex.from)}）起可办理，还剩${ex.left}次`:`Available from day 93 (${fmtDateHuman(ex.from)}) — ${ex.left} of ${EXTENSION_MAX} left`}">${pfBtnIcon('btnExtension')}${lab} · ${shortDay(ex.from)}</button>`; })()}
+          : `<button class="btn btn-ghost btn-ext" id="btnExtension" disabled title="${LANG==='zh'?`从第${ex.fromDay}天（${fmtDateHuman(ex.from)}）起可办理，还剩${ex.left}次`:`Available from day ${ex.fromDay} (${fmtDateHuman(ex.from)}) — ${ex.left} of ${EXTENSION_MAX} left`}">${pfBtnIcon('btnExtension')}${lab} · ${shortDay(ex.from)}</button>`; })()}
       <button class="btn btn-ghost" id="btnChangeToPostpaid">${pfBtnIcon('swap')}${t('btn.changeToPostpaid')}</button>
       ${c.idType==='Passport' && !hasRealIdChangeRequest ? `<button class="btn btn-ghost" id="btnRequestIdChange">${pfBtnIcon('btnRequestIdChange')}${t('btn.requestIdChange')}</button>` : ''}
       <button class="btn btn-danger" id="btnCancelSub">${pfBtnIcon('btnCancelSub')}${t('btn.cancelSubscription')}</button>`;
@@ -1226,10 +1226,12 @@ function progressStateClass(s){
    the Excel export, so all three always agree. */
 /* ---------------- 3-Month Extension ----------------
    A customer on a 3-month (90-day) prepaid plan may take ONE more 3-month plan on the same
-   phone number, from day 93 of that plan (90 days + 3), with no end date. Normally only monthly recharges are
+   phone number, from day 93 of that plan (90 days + 3) — day 91 for 스마텔 — with no end date. Normally only monthly recharges are
    possible after a plan ends. Worked out from the plan history itself (no extra field to
    store or lose): a number that already has two 90-day prepaid plans has used its extension. */
 const EXTENSION_FROM_DAY = 93;
+const EXTENSION_FROM_DAY_SMARTEL = 91;   // 스마텔 allows it 2 days sooner than the other companies
+const extensionFromDay = svc=> formCompanyKey(svc && svc.company)==='smartel' ? EXTENSION_FROM_DAY_SMARTEL : EXTENSION_FROM_DAY;
 const EXTENSION_MAX = 3;   // at most 3 extensions per phone number
 const normNum = n=> String(n||'').replace(/[^0-9]/g,'');
 function is90(s){ return s && s.type==='prepaid' && Number(s.durationDays)>=85 && Number(s.durationDays)<=95; }
@@ -1246,8 +1248,8 @@ function extensionInfo(customerId){
   const plans = ninetyDayPlansOnNumber(customerId, cur.number);
   const done = Math.max(0, plans.length - 1);                      // the first 90-day plan is not an extension
   if(done >= EXTENSION_MAX) return {show:false, used:true, done};   // all 3 extensions used on this number
-  const from = addDaysISO(cur.activationDate, EXTENSION_FROM_DAY);
-  return {show:true, eligible: todayISO() >= from, from, plan:cur, done, left: EXTENSION_MAX - done};
+  const fromDay = extensionFromDay(cur), from = addDaysISO(cur.activationDate, fromDay);
+  return {show:true, eligible: todayISO() >= from, from, fromDay, plan:cur, done, left: EXTENSION_MAX - done};
 }
 /* is this 90-day plan itself the extension (a later 90-day plan on the same number)? */
 function isExtensionPlan(s){
