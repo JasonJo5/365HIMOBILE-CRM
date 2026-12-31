@@ -280,6 +280,14 @@ def run(b):
 
     pg.evaluate("closeAllModals(); Object.assign(DB, JSON.parse(__dbKeep)); saveDB(DB)")   # back to the test data as it was
 
+    print("New customer starts with no company")
+    pg.evaluate("(()=>{ closeAllModals(); const c = DB.customers.find(c=>{const a=activeSubscriptionFor(c.id); return a && a.type==='prepaid' && a.company;}); openCustomerDetail(c.id); })()")
+    pick = "['p3_company_group','p3_svcCarrierType_group'].flatMap(i=>[document.getElementById(i).dataset.selected||'', (document.getElementById(i+'_mirror')||{value:''}).value])"
+    pg.click("text=Edit profile"); pg.wait_for_timeout(300); edited = pg.evaluate(pick)
+    pg.evaluate("closeAllModals()"); pg.click("#btnNewCustomerTop"); pg.click("#chooseTypePrepaid"); pg.wait_for_timeout(300); fresh = pg.evaluate(pick)
+    check("after editing a customer, New customer has no company or carrier filled in", edited[0] and edited[2] and fresh == [""] * 4, (edited, fresh))
+    pg.evaluate("closeAllModals()")
+
     print("Recharge starts from the customer's own company")
     rcg = pg.evaluate("""(()=>{ const cs = DB.customers.filter(c=>{const a=activeSubscriptionFor(c.id); return a && a.type==='prepaid';}).slice(0,3);
         const want = [['스마텔SMS','SKT알뜰폰'],['프리티Free T','LGU알뜰폰'],['','']], out = [];

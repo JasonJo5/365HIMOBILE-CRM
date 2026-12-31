@@ -163,6 +163,8 @@ function openCustomerModal(customer){
   document.getElementById('p3_discount').value = '0';
   document.getElementById('p3_tax').value = '0';
   renderPrepaidPlanTiles('90');
+  // a new customer starts with no company / carrier type, not the last edited customer's
+  ['p3_company_group','p3_svcCarrierType_group'].forEach(id=> delete document.getElementById(id).dataset.selected);
   updatePrepaidPriceFromPlan();
   renderSimTypeTiles('p3_simType_group', 'physical');
   renderTileRadioGroup('p3_paymentMethod_group', PAYMENT_METHODS, '');
