@@ -589,10 +589,10 @@ function repPlanOptions(){
     ['all',  zh?'全部套餐':'All plans'],
     ['norc', zh?'不含充值':'Without recharge'],
     ['rc',   zh?'仅充值':'Recharge only'],
-    ['m3',   zh?'仅3个月（含续期）':'3 months only (incl. extension)'],
-    ['ext',  zh?'仅三个月续期':'3-Month Extension only'],
-    ['m2',   zh?'仅2个月':'2 months only'],
-    ['m1',   zh?'仅1个月（不含充值）':'1 month only (no recharge)'],
+    ['m3',   zh?'仅3个月（含번호이동）':'3 months only (incl. 번호이동)'],
+    ['ext',  zh?'仅번호이동（携号转网）':'번호이동 (number port) only'],
+    ['m2',   zh?'仅2个月（含번호이동）':'2 months only (incl. 번호이동)'],
+    ['m1',   zh?'仅1个月（含번호이동，不含充值）':'1 month only (incl. 번호이동, no recharge)'],
     ['m0',   zh?'仅15天':'15 days only'],
     ['pre',  zh?'仅先付':'Prepaid only'],
     ['post', zh?'仅后付':'Postpaid only'],
@@ -606,8 +606,9 @@ function repPlanMatch(s, f){
   if(f==='pre') return s.type==='prepaid';
   const l = s.type==='prepaid' ? planLengthLabel(s) : null, k = l ? l[0] : '';
   if(f==='norc') return k!=='rc';
-  if(f==='m3') return k==='m3' || k==='ext';
-  return k===f;   // rc, ext, m2, m1, m0
+  const len = k==='ext' ? 'm'+Math.round(Number(s.durationDays)/30) : k;   // a 번호이동 also counts under its length
+  if(f==='m3' || f==='m2' || f==='m1') return len===f;
+  return k===f;   // rc, ext, m0
 }
 function repPlanFilterLabel(){ const o = repPlanOptions().find(x=>x[0]===repPlanFilter); return o ? o[1] : ''; }
 /* Always the catalog/estimated figure, regardless of whether a real settlement exists yet —
@@ -822,7 +823,7 @@ function renderDailyReport(){
   const dayPostpaid = allSvcs.filter(s=>s.type==='postpaid' && s.activationDate===repSelectedDay)
     .sort((a,b)=> expectedIncomeFor(b)-expectedIncomeFor(a));
 
-  // which plan each sale was: prepaid → Recharge / 1-3 months / 3-Month Extension, postpaid → plan name
+  // which plan each sale was: prepaid → Recharge / 1-3 months / 번호이동, postpaid → plan name
   const planTagOf = s=>{
     if(s.type==='prepaid'){ const l = planLengthLabel(s); return l ? `<span class="plan-tag ${l[0]}">${escapeHtml(l[1])}</span>` : (s.plan ? `<span class="plan-tag">${escapeHtml(s.plan)}</span>` : ''); }
     return s.plan ? `<span class="plan-tag post">${escapeHtml(s.plan)}</span>` : '';
@@ -1124,7 +1125,7 @@ const POSTPAID_EXPORT_HEADERS = ['CUSTOMER','NATIONALITY','PHONE','DATE OF BIRTH
 function prepaidExportRow(c, s){
   const lab = planLengthLabel(s); // recharge plans are written as "Recharge" in PLAN TYPE (same rule as the CRM)
   return [c.name, c.nationality||'', c.phone||'', c.dob||'', c.idType||'', c.idNumber||'', c.occupation||'', stayLeftRounded(c)||0,
-    c.handlerName||'', (lab && lab[0]==='rc') ? 'Recharge' : ((lab && lab[0]==='ext') ? '3-Month Extension' : (c.planType||'')), s.svcCarrierType||'', s.company||'',
+    c.handlerName||'', (lab && lab[0]==='rc') ? 'Recharge' : ((lab && lab[0]==='ext') ? '번호이동' : (c.planType||'')), s.svcCarrierType||'', s.company||'',
     s.activationDate||'', s.expiryDate||'', s.durationDays||'', Number(s.price)||0, Number(s.discount)||0,
     Math.max(0,(Number(s.price)||0)-(Number(s.discount)||0)), payLabel(s), s.notes||''];
 }
@@ -1223,7 +1224,7 @@ function exportProfitSummary(){
   ws2['!cols'] = [{wch:26},{wch:10},{wch:16},{wch:14}];
   XLSX.utils.book_append_sheet(wb, ws2, 'Summary');
   XLSX.utils.book_append_sheet(wb, ws1, 'Sales');
-  const suffix = ({norc:'_NoRecharge', rc:'_RechargeOnly', m3:'_3Months', ext:'_3MonthExtension', m2:'_2Months', m1:'_1Month', m0:'_15Days', pre:'_PrepaidOnly', post:'_PostpaidOnly'}[repPlanFilter]||'');
+  const suffix = ({norc:'_NoRecharge', rc:'_RechargeOnly', m3:'_3Months', ext:'_NumberPort', m2:'_2Months', m1:'_1Month', m0:'_15Days', pre:'_PrepaidOnly', post:'_PostpaidOnly'}[repPlanFilter]||'');
   XLSX.writeFile(wb, `Himobile_Profit_${String(period).replace(/\s+/g,'')}${suffix}.xlsx`);
   toast(t('toast.exported'));
 }
@@ -1251,7 +1252,7 @@ function exportReportForMonth(){
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(prepaidRows), 'Prepaid');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(postpaidRows), 'Postpaid');
-  const label = (isAllTime ? 'AllTime' : repSelectedMonth) + ({norc:'_NoRecharge', rc:'_RechargeOnly', m3:'_3Months', ext:'_3MonthExtension', m2:'_2Months', m1:'_1Month', m0:'_15Days', pre:'_PrepaidOnly', post:'_PostpaidOnly'}[repPlanFilter]||'');
+  const label = (isAllTime ? 'AllTime' : repSelectedMonth) + ({norc:'_NoRecharge', rc:'_RechargeOnly', m3:'_3Months', ext:'_NumberPort', m2:'_2Months', m1:'_1Month', m0:'_15Days', pre:'_PrepaidOnly', post:'_PostpaidOnly'}[repPlanFilter]||'');
   XLSX.writeFile(wb, `Himobile_Report_${label}.xlsx`);
   toast(t('toast.exported'));
 }
@@ -1983,7 +1984,7 @@ function renderPrepaidPlansPage(){
     return `<div class="pl-row pl-row-pre${p.hidden?' hidden-plan':''}">
       <div class="pl-name"><b>${dd(p.days)}</b>${p.hidden?`<span class="pill pl-hid">${zh?'已隐藏':'Hidden'}</span>`:''}${!p.builtin?`<span class="pill pill-blue pl-new">${zh?'自己添加':'Added'}</span>`:''}</div>
       <div class="pl-fee">${fmtWon(p.price)}</div>
-      <div class="muted">${zh?'新客户 · 更改套餐':'New customer · Change plan'}${p.days===90?(zh?' · 三个月续期':' · 3-Month Extension'):''}</div>
+      <div class="muted">${zh?'新客户 · 更改套餐':'New customer · Change plan'}${PORT_PLAN_DAYS.includes(p.days)?' · 번호이동':''}</div>
       <div class="pl-count">${n}</div>
       <div class="pl-act">
         <button class="btn btn-sm btn-ghost" data-pp-edit="${p.days}">${zh?'修改':'Edit'}</button>
