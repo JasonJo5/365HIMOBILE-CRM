@@ -243,41 +243,42 @@ def run(b):
         pg.click(f"[data-ai-group={g}]"); pg.wait_for_timeout(150)
     check("every AI group opens", not errs, errs[:3])
 
-    print("3-Month Extension")
-    pg.evaluate("closeAllModals()")
-    elig = pg.evaluate("DB.customers.map(c=>c.id).find(id=>extensionInfo(id).eligible)")
-    early = pg.evaluate("DB.customers.map(c=>c.id).find(id=>{const e=extensionInfo(id); return e.show && !e.eligible;})")
-    monthly = pg.evaluate("DB.customers.map(c=>c.id).find(id=>{const a=activeSubscriptionFor(id); return a && a.type==='prepaid' && a.durationDays===30;})")
-    check("test data has a customer on day 93+ of a 3-month plan", bool(elig))
-    if early:
-        pg.evaluate(f"openCustomerDetail('{early}')"); pg.wait_for_timeout(150)
-        check("before day 93 the extension button is shown but disabled", pg.is_disabled("#btnExtension"))
-    pg.evaluate(f"closeAllModals(); openCustomerDetail('{monthly}')"); pg.wait_for_timeout(150)
-    check("monthly-plan customers get no extension button", pg.locator("#btnExtension").count() == 0)
-    # no end date: still allowed long after the 3-month plan ended
-    lim = pg.evaluate("""(()=>{ const c = DB.customers.find(c=>{const a=activeSubscriptionFor(c.id); return a && a.type==='prepaid' && a.durationDays===90 && extensionInfo(c.id).show;});
-        const a = activeSubscriptionFor(c.id), keep = [a.activationDate, a.expiryDate];
-        const set = endAgo => { a.expiryDate = addDaysISO(todayISO(), -endAgo); a.activationDate = addDaysISO(a.expiryDate, -90); return extensionInfo(c.id); };
-        const r = [set(70).eligible, set(172).eligible, set(400).eligible];
-        a.activationDate = keep[0]; a.expiryDate = keep[1]; return r; })()""")
-    check("extension has no end date (70, 172, 400 days after the plan ended)", lim == [True, True, True], lim)
-    if elig:
-        before = pg.evaluate(f"(a=>({{num:a.number, sim:a.simType||'physical'}}))(activeSubscriptionFor('{elig}'))")
-        pg.evaluate(f"closeAllModals(); openCustomerDetail('{elig}')"); pg.wait_for_timeout(150)
-        pg.click("#btnExtension"); pg.wait_for_timeout(250); pg.click("#savePrepaidAssignBtn"); pg.wait_for_timeout(400)
-        after = pg.evaluate(f"(a=>({{num:a.number, sim:a.simType||'physical', days:a.durationDays, tag:(planLengthLabel(a)||[])[0]}}))(activeSubscriptionFor('{elig}'))")
-        check("the extension is a new 3-month plan on the same number and SIM type", after == {**before, "days":90, "tag":"ext"}, after)
-        # up to 3 extensions per number: age the new plan past day 93 and repeat
-        age = f"(a=>{{a.activationDate=addDaysISO(todayISO(),-100); a.expiryDate=addDaysISO(a.activationDate,90);}})(activeSubscriptionFor('{elig}'))"
-        counts = []
-        for _ in range(2):
-            pg.evaluate(age); pg.evaluate(f"closeAllModals(); openCustomerDetail('{elig}')"); pg.wait_for_timeout(150)
-            counts.append(pg.locator("#btnExtension .ext-left").text_content() if pg.locator("#btnExtension").count() else None)
-            pg.click("#btnExtension"); pg.wait_for_timeout(250); pg.click("#savePrepaidAssignBtn"); pg.wait_for_timeout(400)
-        check("the button counts down the extensions left (2/3, then 1/3)", counts == ["2/3", "1/3"], counts)
-        pg.evaluate(age); pg.evaluate(f"closeAllModals(); openCustomerDetail('{elig}')"); pg.wait_for_timeout(150)
-        check("no 4th extension on the same number", pg.locator("#btnExtension").count() == 0 and not pg.evaluate(f"extensionInfo('{elig}').show"))
-        check("used-up extensions are explained on the profile", "all 3 used" in (pg.locator(".ext-closed-note").first.text_content() if pg.locator(".ext-closed-note").count() else ""))
+    print("번호이동 / number port")
+    pg.evaluate("closeAllModals(); window.__dbKeep = JSON.stringify(DB); true")
+    # one customer moved through each situation; plans = [start (days ago), length, company, why it was replaced]
+    pg.evaluate("""window.__port = plans=>{ const c = DB.customers.find(c=>{const a=activeSubscriptionFor(c.id); return a && a.type==='prepaid';}); c.phone = '010-9999-0001';
+        DB.services = DB.services.filter(s=>s.customerId!==c.id);
+        plans.forEach(([ago, len, company, why], i)=> DB.services.push({id:'port'+i, customerId:c.id, type:'prepaid', plan:len+'일', activationDate:addDaysISO(todayISO(),-ago), durationDays:len,
+          expiryDate:addDaysISO(todayISO(),len-ago), isActive:i===plans.length-1, endedSeq:i+1, changeReason:why||'new', price:len===30?36000:55000, sellingPrice:55000, received:55000, paymentMethod:'cash', company, number:c.phone, simType:'esim'}));
+        closeAllModals(); openCustomerDetail(c.id); return c.id; };
+      window.__portBtn = plans=>{ __port(plans); const b = document.getElementById('btnExtension'); return !b ? 'none' : b.disabled ? (b.title.match(/day \\d+/)||[''])[0] : 'on'; }; true;""")
+    days = pg.evaluate("[['스마텔SMS',90],['스마텔SMS',91],['프리티Free T',93],['프리티Free T',94],['벨류컨SMT',93],['',93]].map(([co,n])=>__portBtn([[n,90,co]]))")
+    check("번호이동 opens on day 91 for 스마텔, day 94 for the others", days == ["day 91", "on", "day 94", "on", "day 94", "day 94"], days)
+    cnt = pg.evaluate("""[ __portBtn([[400,90,'프리티Free T']]),
+        __portBtn([[600,90,'프리티Free T','extension'],[500,90,'프리티Free T','extension'],[400,90,'프리티Free T','extension'],[300,90,'프리티Free T','extension'],[200,90,'프리티Free T','extension'],[100,90,'프리티Free T']]),
+        __portBtn([[200,90,'프리티Free T','extension'],[50,90,'프리티Free T']]),
+        __portBtn([[100,30,'프리티Free T','recharge'],[70,30,'프리티Free T','recharge'],[40,30,'프리티Free T','recharge'],[10,30,'프리티Free T']]),
+        __portBtn([[200,90,'프리티Free T','plan_change'],[20,60,'프리티Free T']]) ]""")
+    check("no end date, no maximum; counted from the last sign-up or 번호이동, recharges don't restart it", cnt == ["on", "on", "day 94", "on", "day 94"], cnt)
+    name = pg.evaluate("(__port([[100,90,'스마텔SMS']]), document.getElementById('btnExtension').textContent.trim())")
+    check("the button is called 번호이동 / Number port", name == "번호이동 Number port", name)
+    made = []
+    for n in (30, 60, 90):
+        cid = pg.evaluate("__port([[100,90,'스마텔SMS']])")
+        pg.click("#btnExtension"); pg.wait_for_timeout(200)
+        tiles = pg.evaluate("[...document.querySelectorAll('#pa_prepaidPlan_group [data-val]')].map(x=>x.dataset.val)")
+        pg.evaluate(f"document.querySelector('#pa_prepaidPlan_group [data-val=\"{n}\"]').click()"); pg.wait_for_timeout(150)
+        if n == 30: pg.fill("#pa_price", "36000")   # priced like a recharge, still a 번호이동
+        note = pg.evaluate(f"document.getElementById('pa_endNote').textContent.includes(fmtDateHuman(addDaysISO(todayISO(),{n})))")
+        pg.click("#savePrepaidAssignBtn"); pg.wait_for_timeout(300)
+        made.append(pg.evaluate("""([cid,n])=>{ const a = activeSubscriptionFor(cid), l = planLengthLabel(a), e = extensionInfo(cid);
+            return [a.durationDays===n && a.expiryDate===addDaysISO(todayISO(),n), a.number, a.simType, l[0], l[1], e.eligible, e.since===todayISO(),
+              ['m1','m2','m3','ext','norc','rc'].filter(f=>repPlanMatch(a,f)).join(' '), prepaidExportRow(getCustomer(cid),a)[9]]; }""", [cid, n]) + [tiles, note])
+    exp = lambda n, sim, txt, f: [True, "010-9999-0001", sim, "ext", txt, False, True, f + " ext norc", "번호이동", ["30", "60", "90"], True]
+    check("번호이동 for 1, 2 or 3 months: same number, right end date, own tag, right report filters", made ==
+          [exp(30, "physical", "번호이동 1 month", "m1"), exp(60, "physical", "번호이동 2 months", "m2"), exp(90, "esim", "번호이동 3 months", "m3")], made)
+
+    pg.evaluate("closeAllModals(); Object.assign(DB, JSON.parse(__dbKeep)); saveDB(DB)")   # back to the test data as it was
 
     print("Date typing")
     pg.evaluate("closeAllModals(); openCustomerModal && openCustomerModal()") if pg.evaluate("typeof openCustomerModal==='function'") else None
@@ -660,7 +661,7 @@ def run(b):
         out.editShows = g3 ? g3.dataset.selected : null;
         closeAllModals(); a.paymentMethod = keep;
         return out; })()""")
-    check("recharge / change plan / extension start with payment method blank (Not paid yet)", pm["rechargeStart"] == ["", True], pm)
+    check("recharge / change plan / 번호이동 start with payment method blank (Not paid yet)", pm["rechargeStart"] == ["", True], pm)
     check("a chosen method can be set back to blank", pm["backToBlank"] == ["", True], pm)
 
     print("Search with dashes in the phone number")
