@@ -2343,6 +2343,9 @@ function openPrepaidAssignModal(customerId, mode){
   document.getElementById('pa_usimNumber').value = current?.usimNumber || '';
   document.getElementById('pa_discount').value = '0';
   document.getElementById('pa_tax').value = '0';
+  // forget the choice left from the last customer this window was opened for, so the company
+  // and carrier type start from THIS customer's current plan
+  ['pa_company_group','pa_svcCarrierType_group'].forEach(id=> delete document.getElementById(id).dataset.selected);
   updatePrepaidAssignPriceFromPlan();
   document.getElementById('pa_notes').value = '';
   // a new payment (recharge, change plan, 번호이동…) starts blank — not the last plan's method

@@ -280,6 +280,23 @@ def run(b):
 
     pg.evaluate("closeAllModals(); Object.assign(DB, JSON.parse(__dbKeep)); saveDB(DB)")   # back to the test data as it was
 
+    print("Recharge starts from the customer's own company")
+    rcg = pg.evaluate("""(()=>{ const cs = DB.customers.filter(c=>{const a=activeSubscriptionFor(c.id); return a && a.type==='prepaid';}).slice(0,3);
+        const want = [['스마텔SMS','SKT알뜰폰'],['프리티Free T','LGU알뜰폰'],['','']], out = [];
+        const sel = id => document.getElementById(id).dataset.selected || '';
+        const now = () => [sel('pa_company_group'), sel('pa_svcCarrierType_group')];
+        cs.forEach((c,i)=>{ const a = activeSubscriptionFor(c.id); a.company = want[i][0]; a.svcCarrierType = want[i][1]; });
+        for(const mode of ['recharge','to_prepaid']) cs.forEach(c=>{ openPrepaidAssignModal(c.id, mode); out.push(now()); closeAllModals(); });
+        // a choice made by hand stays when the plan length is changed
+        openPrepaidAssignModal(cs[0].id, 'to_prepaid');
+        document.querySelector('#pa_company_group [data-val="모빙Mobing"]').click();
+        document.querySelector('#pa_prepaidPlan_group [data-val="60"]').click();
+        return new Promise(r=>setTimeout(()=>{ out.push(now()); r(out); }, 50)); })()""")
+    own = [["스마텔SMS", "SKT알뜰폰"], ["프리티Free T", "LGU알뜰폰"], ["", ""]]
+    check("Recharge shows each customer's own company and carrier, not the last customer's", rcg[:6] == own + own, rcg)
+    check("a company picked by hand stays when the plan length changes", rcg[6:] == [["모빙Mobing", "SKT알뜰폰"]], rcg)
+    pg.evaluate("closeAllModals(); Object.assign(DB, JSON.parse(__dbKeep)); saveDB(DB)")
+
     print("Date typing")
     pg.evaluate("closeAllModals(); openCustomerModal && openCustomerModal()") if pg.evaluate("typeof openCustomerModal==='function'") else None
     dmax = pg.evaluate("[...document.querySelectorAll('input[type=date]')].every(i=>i.max==='9999-12-31')")
