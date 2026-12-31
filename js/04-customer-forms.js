@@ -842,17 +842,8 @@ function profileActivePlanHtml(s, c){
       </div>
     </div>
     <div class="progress-bar" style="margin-top:8px;"><div class="progress-fill ${progressStateClass(s)}" style="width:${progressPct}%"></div></div>
-    <div class="muted" style="font-size:11.5px;margin-top:6px;">${status}</div>${extClosedNote(s)}` : ''}
+    <div class="muted" style="font-size:11.5px;margin-top:6px;">${status}</div>` : ''}
   </div>`;
-}
-/* Why a 3-month plan shows no "3-Month Extension" button: it was already used on this number */
-function extClosedNote(s){
-  if(!s || s.type!=='prepaid' || !is90(s)) return '';
-  let ex; try{ ex = extensionInfo(s.customerId); }catch(e){ return ''; }
-  if(!ex || ex.show || !ex.used) return '';
-  const zh = LANG==='zh';
-  const txt = zh ? `三个月续期：此号码已用完（最多${EXTENSION_MAX}次）` : `3-Month Extension: all ${EXTENSION_MAX} used on this number`;
-  return `<div class="ext-closed-note">${txt}</div>`;
 }
 /* Small line icons for markup built in JS (same style as the rest of the app) */
 const UI_ICON = {
@@ -959,10 +950,10 @@ function openCustomerDetail(id){
           ? `<button class="btn btn-ghost" id="btnChangePrepaidPlan" title="${LANG==='zh'?'套餐已到期：换一个新的先付卡套餐':'Plan expired: switch to a different prepaid plan'}">${pfBtnIcon('swap')}${lab}</button>`
           : `<button class="btn btn-ghost" id="btnChangePrepaidPlan" disabled title="${escapeHtml(pc.why)}">${pfBtnIcon('swap')}${lab} · 19+</button>`; })()}
       ${(()=>{ const ex = extensionInfo(c.id); if(!ex.show) return '';
-        const lab = LANG==='zh' ? '三个月续期' : '3-Month Extension';
+        const lab = t('btn.numberPort');
         return ex.eligible
-          ? `<button class="btn btn-ghost btn-ext" id="btnExtension" title="${LANG==='zh'?`同一号码再办一次3个月套餐（每个号码最多${EXTENSION_MAX}次，还剩${ex.left}次）`:`One more 3-month plan on the same number (max ${EXTENSION_MAX} per number, ${ex.left} left)`}">${pfBtnIcon('btnExtension')}${lab} <span class="ext-left">${ex.left}/${EXTENSION_MAX}</span></button>`
-          : `<button class="btn btn-ghost btn-ext" id="btnExtension" disabled title="${LANG==='zh'?`从第${ex.fromDay}天（${fmtDateHuman(ex.from)}）起可办理，还剩${ex.left}次`:`Available from day ${ex.fromDay} (${fmtDateHuman(ex.from)}) — ${ex.left} of ${EXTENSION_MAX} left`}">${pfBtnIcon('btnExtension')}${lab} · ${shortDay(ex.from)}</button>`; })()}
+          ? `<button class="btn btn-ghost btn-ext" id="btnExtension" title="${LANG==='zh'?'同一号码再办新套餐：1、2或3个月（次数不限）':'New plan on the same number: 1, 2 or 3 months (as many times as needed)'}">${pfBtnIcon('btnExtension')}${lab}</button>`
+          : `<button class="btn btn-ghost btn-ext" id="btnExtension" disabled title="${LANG==='zh'?`从第${ex.fromDay}天（${fmtDateHuman(ex.from)}）起可办理，从 ${fmtDateHuman(ex.since)} 算起`:`Available from day ${ex.fromDay} (${fmtDateHuman(ex.from)}), counted from ${fmtDateHuman(ex.since)}`}">${pfBtnIcon('btnExtension')}${lab} · ${shortDay(ex.from)}</button>`; })()}
       <button class="btn btn-ghost" id="btnChangeToPostpaid">${pfBtnIcon('swap')}${t('btn.changeToPostpaid')}</button>
       ${c.idType==='Passport' && !hasRealIdChangeRequest ? `<button class="btn btn-ghost" id="btnRequestIdChange">${pfBtnIcon('btnRequestIdChange')}${t('btn.requestIdChange')}</button>` : ''}
       <button class="btn btn-danger" id="btnCancelSub">${pfBtnIcon('btnCancelSub')}${t('btn.cancelSubscription')}</button>`;
@@ -1224,38 +1215,48 @@ function progressStateClass(s){
    bought with the Recharge button, or priced ₩36,000 / ₩36,300 (except SAFARBAYEV BERIK, who is a
    normal 1-month plan). Returns [cssClass, label] or null. Used by the profile, Sheet View and
    the Excel export, so all three always agree. */
-/* ---------------- 3-Month Extension ----------------
-   A customer on a 3-month (90-day) prepaid plan may take ONE more 3-month plan on the same
-   phone number, from day 93 of that plan (90 days + 3) — day 91 for 스마텔 — with no end date. Normally only monthly recharges are
-   possible after a plan ends. Worked out from the plan history itself (no extra field to
-   store or lose): a number that already has two 90-day prepaid plans has used its extension. */
-const EXTENSION_FROM_DAY = 93;
-const EXTENSION_FROM_DAY_SMARTEL = 91;   // 스마텔 allows it 2 days sooner than the other companies
-const extensionFromDay = svc=> formCompanyKey(svc && svc.company)==='smartel' ? EXTENSION_FROM_DAY_SMARTEL : EXTENSION_FROM_DAY;
-const EXTENSION_MAX = 3;   // at most 3 extensions per phone number
+/* ---------------- 번호이동 / Number port (was "3-Month Extension") ----------------
+   A prepaid customer keeps the phone number and starts a new 1, 2 or 3-month plan, as many
+   times as they like, once enough days have passed since the last sign-up or 번호이동 on that
+   number: 91 for 스마텔, 94 for the other companies. Monthly recharges in between don't restart
+   the count. A plan made with the button is marked in reminderState as 'port:<planId>' (synced);
+   older ones are recognised as a second 90-day plan on the same number. */
+const PORT_FROM_DAY = 94, PORT_FROM_DAY_SMARTEL = 91;
+const PORT_PLAN_DAYS = [30,60,90];
+const portFromDay = svc=> formCompanyKey(svc && svc.company)==='smartel' ? PORT_FROM_DAY_SMARTEL : PORT_FROM_DAY;
+function portPlans(){ return PREPAID_PLANS.filter(p=> PORT_PLAN_DAYS.includes(p.days)); }
+function portStampStore(serviceId){ DB.reminderState = DB.reminderState || {}; DB.reminderState['port:'+serviceId] = '1'; }
 const normNum = n=> String(n||'').replace(/[^0-9]/g,'');
 function is90(s){ return s && s.type==='prepaid' && Number(s.durationDays)>=85 && Number(s.durationDays)<=95; }
-function ninetyDayPlansOnNumber(customerId, number){
+/* the customer's prepaid plans on one phone number, oldest first */
+function prepaidPlansOnNumber(customerId, number){
   const cust = getCustomer(customerId), n = normNum(number || (cust && cust.phone));
-  return DB.services.filter(x=> x.customerId===customerId && is90(x) && x.changeReason!=='merged' &&
+  return DB.services.filter(x=> x.customerId===customerId && x.type==='prepaid' && x.changeReason!=='merged' &&
     normNum(x.number || (cust && cust.phone))===n)
-    .sort((a,b)=> String(a.activationDate||'').localeCompare(String(b.activationDate||'')) || (a.endedSeq||0)-(b.endedSeq||0));
+    .sort((a,b)=> String(a.activationDate||'').localeCompare(String(b.activationDate||'')) || (a.isActive?1:0)-(b.isActive?1:0) || (a.endedSeq||0)-(b.endedSeq||0));
 }
-/* {show, eligible, from, used, done, left, plan} for the customer's current plan */
+/* was plan `s` a monthly recharge of `prev`? changeReason on a plan says what REPLACED it */
+function isRechargeOf(s, prev){
+  if(isPortPlan(s)) return false;
+  const why = prev.changeReason;
+  if(why==='recharge') return true;
+  if(why==='plan_change' || why==='extension' || why==='upgraded_to_postpaid') return false;
+  return (planLengthLabel(s)||[])[0]==='rc';
+}
+/* {show, eligible, from, fromDay, since, plan} for the customer's current plan */
 function extensionInfo(customerId){
   const cur = activeSubscriptionFor(customerId);
-  if(!is90(cur) || !cur.activationDate) return {show:false};
-  const plans = ninetyDayPlansOnNumber(customerId, cur.number);
-  const done = Math.max(0, plans.length - 1);                      // the first 90-day plan is not an extension
-  if(done >= EXTENSION_MAX) return {show:false, used:true, done};   // all 3 extensions used on this number
-  const fromDay = extensionFromDay(cur), from = addDaysISO(cur.activationDate, fromDay);
-  return {show:true, eligible: todayISO() >= from, from, fromDay, plan:cur, done, left: EXTENSION_MAX - done};
+  if(!cur || cur.type!=='prepaid' || !isIsoDate(cur.activationDate)) return {show:false};
+  const plans = prepaidPlansOnNumber(customerId, cur.number);
+  let i = plans.indexOf(cur);
+  while(i>0 && isIsoDate(plans[i-1].activationDate) && isRechargeOf(plans[i], plans[i-1])) i--;
+  const since = (plans[i]||cur).activationDate, fromDay = portFromDay(cur), from = addDaysISO(since, fromDay);
+  return {show:true, eligible: todayISO() >= from, from, fromDay, since, plan:cur};
 }
-/* is this 90-day plan itself the extension (a later 90-day plan on the same number)? */
-function isExtensionPlan(s){
-  if(!is90(s)) return false;
-  const plans = ninetyDayPlansOnNumber(s.customerId, s.number);
-  return plans.length >= 2 && plans.indexOf(s) > 0;
+/* was this plan itself started with 번호이동? */
+function isPortPlan(s){
+  if(DB.reminderState && DB.reminderState['port:'+s.id]) return true;
+  return !!is90(s) && prepaidPlansOnNumber(s.customerId, s.number).filter(is90).indexOf(s) > 0;
 }
 function planLengthLabel(s){
   if(!s || s.type!=='prepaid') return null;
@@ -1263,7 +1264,7 @@ function planLengthLabel(s){
   if(d>=85&&d<=95) n=3; else if(d>=55&&d<=65) n=2; else if(d>=28&&d<=35) n=1;
   const zh = LANG==='zh';
   if(!n) return (d>=13&&d<=17) ? ['m0', zh?'15天':'15 days'] : null;
-  if(n===3 && isExtensionPlan(s)) return ['ext', zh?'三个月续期':'3-Month Extension'];
+  if(isPortPlan(s)) return ['ext', '번호이동 '+(zh ? n+'个月' : n+(n>1?' months':' month'))];
   // the plan price before discount / card tax (the total can include tax); older records may only have the total
   const pr = Number(s.price)>0 ? Number(s.price) : Number(s.sellingPrice);
   let cn = ''; try{ cn = ((getCustomer(s.customerId)||{}).name||'').toUpperCase(); }catch(e){}
@@ -2318,22 +2319,22 @@ function openPrepaidAssignModal(customerId, mode){
   if(chg){ const pc = prepaidChangeInfo(customerId); if(!pc.show || !pc.ok){ toast(pc.why || (zh?'该客户不能变更套餐':'This customer can\'t change plan')); return; } }
   if(ext){
     const info = extensionInfo(customerId);
-    if(!info.show){ toast(zh?'该客户不符合三个月续期条件':'This customer can\'t take a 3-Month Extension'); return; }
+    if(!info.show){ toast(zh?'该客户不能办理번호이동':'This customer can\'t do a number port'); return; }
     if(!info.eligible){ toast(zh?`从 ${fmtDateHuman(info.from)} 起可办理`:`Available from ${fmtDateHuman(info.from)}`); return; }
   }
-  document.getElementById('prepaidAssignModalTitle').textContent = ext ? (zh?'三个月续期':'3-Month Extension') : chg ? (zh?'变更先付卡套餐':'Change prepaid plan') : (mode==='recharge' ? t('btn.recharge') : t('btn.changeToPrepaid'));
-  document.getElementById('savePrepaidAssignBtn').textContent = ext ? (zh?'确认续期':'Confirm extension') : chg ? (zh?'确认变更':'Confirm change') : (mode==='recharge' ? t('btn.confirmRecharge') : t('btn.confirmChange'));
+  document.getElementById('prepaidAssignModalTitle').textContent = ext ? t('btn.numberPort') : chg ? (zh?'变更先付卡套餐':'Change prepaid plan') : (mode==='recharge' ? t('btn.recharge') : t('btn.changeToPrepaid'));
+  document.getElementById('savePrepaidAssignBtn').textContent = ext ? (zh?'确认번호이동':'Confirm number port') : chg ? (zh?'确认变更':'Confirm change') : (mode==='recharge' ? t('btn.confirmRecharge') : t('btn.confirmChange'));
   document.getElementById('prepaidAssignCurrentPlan').innerHTML = (current
     ? `${t('detail.currentPlan')}: <b>${planLabel(current)}</b>`
     : `<i>${t('detail.noActiveSubscription')}</i>`) + (ext ? `<div class="ext-note">${zh
-      ? `同一号码 <b>${escapeHtml(current.number||cust.phone||'')}</b> 再办一次3个月套餐。每个号码最多${EXTENSION_MAX}次 — 这是第 <b>${extensionInfo(customerId).done+1}</b> 次，用完后只能按月充值。`
-      : `One more 3-month plan on the same number <b>${escapeHtml(current.number||cust.phone||'')}</b>. Up to ${EXTENSION_MAX} per number — this is number <b>${extensionInfo(customerId).done+1} of ${EXTENSION_MAX}</b>. After that, only monthly recharges.`}</div>` : '')
+      ? `同一号码 <b>${escapeHtml(current.number||cust.phone||'')}</b> 办理新套餐：1、2或3个月。下次번호이동从新套餐开始日重新计算（스마텔 ${PORT_FROM_DAY_SMARTEL}天，其他公司 ${PORT_FROM_DAY}天）。`
+      : `New plan on the same number <b>${escapeHtml(current.number||cust.phone||'')}</b>: 1, 2 or 3 months. The next 번호이동 is counted from this plan's start date (${PORT_FROM_DAY_SMARTEL} days for 스마텔, ${PORT_FROM_DAY} for others).`}</div>` : '')
     + (chg ? `<div class="ext-note">${zh
       ? `套餐已于 <b>${fmtDateHuman(current.expiryDate)}</b> 到期。选择新的先付卡套餐（客户 ${calcAge(cust.dob)} 岁，满19岁可办理）。`
       : `This plan expired on <b>${fmtDateHuman(current.expiryDate)}</b>. Choose the new prepaid plan (customer is ${calcAge(cust.dob)} — 19 or older can change).`}</div>` : '');
 
-  const plansForMode = ext ? PREPAID_PLANS.filter(p=>p.days===90) : (mode==='recharge' ? RECHARGE_PLAN : PREPAID_PLANS);
-  renderPrepaidPlanTiles(String(plansForMode[0].days), 'pa_prepaidPlan_group', plansForMode);
+  const plansForMode = ext ? portPlans() : (mode==='recharge' ? RECHARGE_PLAN : PREPAID_PLANS);
+  renderPrepaidPlanTiles(String(ext ? 90 : plansForMode[0].days), 'pa_prepaidPlan_group', plansForMode);
   document.getElementById('pa_activationDate').value = todayISO();
   updatePrepaidAssignEndNote();
   // carries over the same physical SIM by default (recharging usually means "keep using
@@ -2344,13 +2345,13 @@ function openPrepaidAssignModal(customerId, mode){
   document.getElementById('pa_tax').value = '0';
   updatePrepaidAssignPriceFromPlan();
   document.getElementById('pa_notes').value = '';
-  // a new payment (recharge, change plan, extension…) starts blank — not the last plan's method
+  // a new payment (recharge, change plan, 번호이동…) starts blank — not the last plan's method
   renderTileRadioGroup('pa_paymentMethod_group', PAYMENT_METHODS, '');
   updateCurrencyBadgeFor('pa_paymentMethod_group'); rmbRowReset('pa');
   document.getElementById('prepaidAssignModalOverlay').classList.add('show');
 }
 function updatePrepaidAssignPriceFromPlan(){
-  const plansForMode = prepaidAssignMode==='extension' ? PREPAID_PLANS.filter(p=>p.days===90) : (prepaidAssignMode==='recharge' ? RECHARGE_PLAN : PREPAID_PLANS);
+  const plansForMode = prepaidAssignMode==='extension' ? portPlans() : (prepaidAssignMode==='recharge' ? RECHARGE_PLAN : PREPAID_PLANS);
   const days = Number(document.getElementById('pa_prepaidPlan_group').dataset.selected)||plansForMode[0].days;
   const plan = plansForMode.find(p=>p.days===days);
   document.getElementById('pa_price').value = plan ? plan.price : '';
@@ -2370,8 +2371,8 @@ function updatePrepaidAssignEndNote(){
   let note = document.getElementById('pa_endNote');
   if(!note){ note = document.createElement('div'); note.id = 'pa_endNote'; note.className = 'pa-end-note'; inp.parentElement.appendChild(note); }
   const zh = LANG==='zh', ext = prepaidAssignMode==='extension';
-  const plans = ext ? PREPAID_PLANS.filter(p=>p.days===90) : (prepaidAssignMode==='recharge' ? RECHARGE_PLAN : PREPAID_PLANS);
-  const days = ext ? 90 : (Number(document.getElementById('pa_prepaidPlan_group').dataset.selected)||plans[0].days);
+  const plans = ext ? portPlans() : (prepaidAssignMode==='recharge' ? RECHARGE_PLAN : PREPAID_PLANS);
+  const days = Number(document.getElementById('pa_prepaidPlan_group').dataset.selected)||plans[0].days;
   const start = inp.value || todayISO();
   if(!isIsoDate(start)){ note.innerHTML = ''; return; }
   const before = activeSubscriptionFor(prepaidAssignCustomerId);
@@ -2397,9 +2398,9 @@ document.getElementById('savePrepaidAssignBtn').addEventListener('click', ()=>{
   const cust = getCustomer(prepaidAssignCustomerId);
   const ext = prepaidAssignMode==='extension';
   const before = activeSubscriptionFor(prepaidAssignCustomerId);
-  if(ext){ const info = extensionInfo(prepaidAssignCustomerId); if(!info.show || !info.eligible){ toast(LANG==='zh'?'该客户不符合三个月续期条件':'This customer can\'t take a 3-Month Extension'); return; } }
+  if(ext){ const info = extensionInfo(prepaidAssignCustomerId); if(!info.show || !info.eligible){ toast(LANG==='zh'?'该客户不能办理번호이동':'This customer can\'t do a number port'); return; } }
   if(prepaidAssignMode==='prepaid_change'){ const pc = prepaidChangeInfo(prepaidAssignCustomerId); if(!pc.show || !pc.ok){ toast(pc.why); return; } }
-  const durationDays = ext ? 90 : (Number(document.getElementById('pa_prepaidPlan_group').dataset.selected)||90);
+  const durationDays = Number(document.getElementById('pa_prepaidPlan_group').dataset.selected)||90;
   const activationDate = document.getElementById('pa_activationDate').value || todayISO();
   const price = Number(document.getElementById('pa_price').value)||0;
   const discount = Number(document.getElementById('pa_discount').value)||0;
@@ -2412,9 +2413,9 @@ document.getElementById('savePrepaidAssignBtn').addEventListener('click', ()=>{
     customerId: prepaidAssignCustomerId, type:'prepaid',
     carrier: document.getElementById('pa_svcCarrierType_group').dataset.selected || cust.carrierType,
     plan: durationDays===90 ? PREETI_FIXED_PLAN : (planInfo ? `${planInfo.days}일` : `${durationDays}일`),
-    // an extension keeps the same number and the same kind of SIM (eSIM stays eSIM)
+    // 번호이동 keeps the same number and kind of SIM (eSIM stays eSIM, but only the 90-day plan has eSIM)
     number: ext ? (before.number || cust.phone) : cust.phone, usimNumber: document.getElementById('pa_usimNumber').value.trim(),
-    simType: ext ? (before.simType || 'physical') : 'physical', activationDate, durationDays,
+    simType: ext && durationDays===90 ? (before.simType || 'physical') : 'physical', activationDate, durationDays,
     expiryDate, ...(carryDays ? {carryDays} : {}), status:'active',
     price, discount, sellingPrice:finalPrice, received:finalPrice, cost:0,
     monthlyFee:0, firstMonthPayment:0, activationFee:0, simFee:0, paymentMethod: payMethodFromForm('pa'), commission:0, _rmb: rmbFromForm('pa'), _split: splitFromForm('pa'),
@@ -2423,7 +2424,8 @@ document.getElementById('savePrepaidAssignBtn').addEventListener('click', ()=>{
     svcCarrierType: document.getElementById('pa_svcCarrierType_group').dataset.selected || '',
   };
   const reason = ext ? 'extension' : prepaidAssignMode==='prepaid_change' ? 'plan_change' : (prepaidAssignMode==='recharge' ? 'recharge' : 'downgraded_to_prepaid');
-  setActiveSubscription(prepaidAssignCustomerId, svcData, reason);
+  const saved = setActiveSubscription(prepaidAssignCustomerId, svcData, reason);
+  if(ext) portStampStore(saved.id);
   saveDB(DB);
   closeAllModals();
   toast(t('toast.orderSaved'));

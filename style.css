@@ -1277,7 +1277,7 @@ html[data-theme="dark"] .pill-frozen{background:rgba(37,99,235,.2);color:#93C5FD
 #btnLogout{display:inline-flex;align-items:center;justify-content:center;gap:8px}
 #btnLogout::before{content:"";width:15px;height:15px;background:currentColor;flex:none;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9'/%3E%3C/svg%3E") center/contain no-repeat}
 
-/* 3-Month Extension */
+/* 번호이동 / number port */
 .plan-tag.ext{background:#FDF2F8;color:#BE185D;border-color:#FBCFE8}
 .pf-tile.ext{background:#FDF2F8!important;border-color:#FBCFE8!important}
 .pf-tile.ext span{color:#BE185D!important}
@@ -1306,8 +1306,6 @@ html[data-theme="dark"] .plan-tag.post{background:rgba(124,58,237,.2);color:#C4B
 
 /* Sheet View: room between the sort menu and the table */
 .sheet-count-row{margin:4px 0 14px;}
-.ext-closed-note{margin-top:6px;font-size:11.5px;color:var(--text-soft);font-style:italic}
-.btn-ext .ext-left{margin-left:4px;font-size:11px;font-weight:700;opacity:.7;font-variant-numeric:tabular-nums}
 
 /* Locked profile buttons (e.g. Change plan for under 19): clearly greyed out */
 .pf-btn-row .btn:disabled,.pf-rest .btn:disabled{opacity:.5;cursor:not-allowed;color:var(--text-soft)!important;border-color:var(--border)!important;background:transparent!important;box-shadow:none!important}
